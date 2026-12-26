@@ -84,18 +84,18 @@ CREATE TABLE price_log (
 -- Seed Data: 12 Customers (Customers 11 and 12 intentionally have ZERO orders)
 -- ----------------------------------------------------------------------------
 INSERT INTO customers (full_name, email, department, created_at) VALUES
-    ('Aysel Aliyeva',     'aysel.aliyeva@campus.edu.az',     'Computer Engineering',   '2025-09-01 09:15:00'),
-    ('Murad Mammadov',    'murad.mammadov@campus.edu.az',    'Information Security',   '2025-09-02 10:30:00'),
-    ('Leyla Hasanova',    'leyla.hasanova@campus.edu.az',    'Data Science',           '2025-09-03 11:05:00'),
-    ('Rashad Guliyev',    'rashad.guliyev@campus.edu.az',    'Electrical Engineering', '2025-09-04 13:20:00'),
-    ('Sabina Karimova',   'sabina.karimova@campus.edu.az',   'Applied Mathematics',    '2025-09-05 14:45:00'),
-    ('Elvin Huseynov',    'elvin.huseynov@campus.edu.az',    'Computer Science',       '2025-09-06 15:10:00'),
-    ('Narmin Rzayeva',    'narmin.rzayeva@campus.edu.az',    'Business Administration','2025-09-07 16:00:00'),
-    ('Kamran Babayev',    'kamran.babayev@campus.edu.az',    'Mechanical Engineering', '2025-09-08 09:50:00'),
-    ('Gunel Safarova',    'gunel.safarova@campus.edu.az',    'Economics',              '2025-09-09 12:25:00'),
-    ('Farid Ismayilov',   'farid.ismayilov@campus.edu.az',   'Computer Engineering',   '2025-09-10 17:40:00'),
-    ('Nigar Mammadova',   'nigar.mammadova@campus.edu.az',   'Architecture',           '2025-09-12 10:00:00'),
-    ('Tural Hasanli',     'tural.hasanli@campus.edu.az',     'Physics',                '2025-09-14 11:30:00');
+    ('Nihat Ismayilzade',   'nihat.ismayilzade@campus.edu.az',   'Computer Engineering',   '2025-09-01 09:15:00'),
+    ('Ali Iskandarli',      'ali.iskandarli@campus.edu.az',      'Information Security',   '2025-09-02 10:30:00'),
+    ('Ali Abdulov',         'ali.abdulov@campus.edu.az',         'Data Science',           '2025-09-03 11:05:00'),
+    ('Alinur Zamanli',      'alinur.zamanli@campus.edu.az',      'Electrical Engineering', '2025-09-04 13:20:00'),
+    ('Ibrahim Ramazanzade', 'ibrahim.ramazanzade@campus.edu.az', 'Applied Mathematics',    '2025-09-05 14:45:00'),
+    ('Anar Alakbarli',      'anar.alakbarli@campus.edu.az',      'Computer Science',       '2025-09-06 15:10:00'),
+    ('Xeyal Alizade',       'xeyal.alizade@campus.edu.az',       'Business Administration','2025-09-07 16:00:00'),
+    ('Kanan Guliyev',       'kanan.guliyev@campus.edu.az',       'Mechanical Engineering', '2025-09-08 09:50:00'),
+    ('Elmir Ismayilov',     'elmir.ismayilov@campus.edu.az',     'Economics',              '2025-09-09 12:25:00'),
+    ('Farid Ismayilov',     'farid.ismayilov@campus.edu.az',     'Computer Engineering',   '2025-09-10 17:40:00'),
+    ('Nigar Mammadova',     'nigar.mammadova@campus.edu.az',     'Architecture',           '2025-09-12 10:00:00'),
+    ('Tural Hasanli',       'tural.hasanli@campus.edu.az',       'Physics',                '2025-09-14 11:30:00');
 
 -- ----------------------------------------------------------------------------
 -- Seed Data: 5 Categories

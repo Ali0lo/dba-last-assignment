@@ -217,18 +217,18 @@ SELECT *
 FROM v_order_summary
 ORDER BY order_date DESC, order_id DESC
 LIMIT 10;
- order_id | customer_id |  customer_name  |       department        |         order_date         |  status   | line_items | total_units | order_total 
-----------+-------------+-----------------+-------------------------+----------------------------+-----------+------------+-------------+-------------
-    20021 |           1 | Aysel Aliyeva   | Computer Engineering    | 2026-12-25 20:09:42.577043 | paid      |          2 |           5 |      322.00
-    20024 |           4 | Rashad Guliyev  | Electrical Engineering  | 2025-12-03 14:30:00        | paid      |          1 |           3 |       63.00
-    20022 |           2 | Murad Mammadov  | Information Security    | 2025-12-01 10:15:00        | completed |          1 |           2 |      108.00
-       20 |          10 | Farid Ismayilov | Computer Engineering    | 2025-11-14 16:30:00        | pending   |          2 |           2 |       92.50
-       19 |           9 | Gunel Safarova  | Economics               | 2025-11-10 14:50:00        | paid      |          2 |           2 |       48.50
-       18 |           8 | Kamran Babayev  | Mechanical Engineering  | 2025-11-06 11:05:00        | completed |          2 |           2 |       70.50
-       17 |           7 | Narmin Rzayeva  | Business Administration | 2025-11-02 15:15:00        | completed |          2 |           2 |       80.00
-       16 |           6 | Elvin Huseynov  | Computer Science        | 2025-10-29 13:35:00        | paid      |          2 |           3 |       98.00
-       15 |           5 | Sabina Karimova | Applied Mathematics     | 2025-10-25 10:55:00        | completed |          2 |           2 |       95.00
-       14 |           4 | Rashad Guliyev  | Electrical Engineering  | 2025-10-21 16:45:00        | completed |          3 |           4 |       97.40
+ order_id | customer_id |    customer_name    |       department        |         order_date         |  status   | line_items | total_units | order_total 
+----------+-------------+---------------------+-------------------------+----------------------------+-----------+------------+-------------+-------------
+    20021 |           1 | Nihat Ismayilzade   | Computer Engineering    | 2026-12-25 20:09:42.577043 | paid      |          2 |           5 |      322.00
+    20024 |           4 | Alinur Zamanli      | Electrical Engineering  | 2025-12-03 14:30:00        | paid      |          1 |           3 |       63.00
+    20022 |           2 | Ali Iskandarli      | Information Security    | 2025-12-01 10:15:00        | completed |          1 |           2 |      108.00
+       20 |          10 | Farid Ismayilov     | Computer Engineering    | 2025-11-14 16:30:00        | pending   |          2 |           2 |       92.50
+       19 |           9 | Elmir Ismayilov     | Economics               | 2025-11-10 14:50:00        | paid      |          2 |           2 |       48.50
+       18 |           8 | Kanan Guliyev       | Mechanical Engineering  | 2025-11-06 11:05:00        | completed |          2 |           2 |       70.50
+       17 |           7 | Xeyal Alizade       | Business Administration | 2025-11-02 15:15:00        | completed |          2 |           2 |       80.00
+       16 |           6 | Anar Alakbarli      | Computer Science        | 2025-10-29 13:35:00        | paid      |          2 |           3 |       98.00
+       15 |           5 | Ibrahim Ramazanzade | Applied Mathematics     | 2025-10-25 10:55:00        | completed |          2 |           2 |       95.00
+       14 |           4 | Alinur Zamanli      | Electrical Engineering  | 2025-10-21 16:45:00        | completed |          3 |           4 |       97.40
 (10 rows)
 
 -- Materialized View aggregating monthly order counts, units sold, and revenue
@@ -273,9 +273,9 @@ COMMIT
 SELECT order_id, customer_name, order_date, line_items, total_units, order_total
 FROM v_order_summary
 WHERE order_id = (SELECT MAX(order_id) FROM orders);
- order_id |  customer_name  |     order_date      | line_items | total_units | order_total 
-----------+-----------------+---------------------+------------+-------------+-------------
-    20025 | Sabina Karimova | 2025-12-15 16:00:00 |          1 |           2 |       64.00
+ order_id |    customer_name    |     order_date      | line_items | total_units | order_total 
+----------+---------------------+---------------------+------------+-------------+-------------
+    20025 | Ibrahim Ramazanzade | 2025-12-15 16:00:00 |          1 |           2 |       64.00
 (1 row)
 
 -- Materialized view mv_monthly_sales does NOT reflect the new order yet (stale):

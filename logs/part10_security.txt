@@ -264,13 +264,13 @@ SELECT order_id, customer_name, order_date, status, total_units, order_total
 FROM v_order_summary
 ORDER BY order_date DESC, order_id DESC
 LIMIT 5;
- order_id |  customer_name  |         order_date         |  status   | total_units | order_total 
-----------+-----------------+----------------------------+-----------+-------------+-------------
-    20026 | Aysel Aliyeva   | 2026-12-25 20:25:42.586219 | paid      |           2 |       59.00
-    20021 | Aysel Aliyeva   | 2026-12-25 20:09:42.577043 | paid      |           5 |      322.00
-    20025 | Sabina Karimova | 2025-12-15 16:00:00        | completed |           2 |       64.00
-    20024 | Rashad Guliyev  | 2025-12-03 14:30:00        | paid      |           3 |       63.00
-    20022 | Murad Mammadov  | 2025-12-01 10:15:00        | completed |           2 |      108.00
+ order_id |    customer_name    |         order_date         |  status   | total_units | order_total 
+----------+---------------------+----------------------------+-----------+-------------+-------------
+    20026 | Nihat Ismayilzade   | 2026-12-25 20:25:42.586219 | paid      |           2 |       59.00
+    20021 | Nihat Ismayilzade   | 2026-12-25 20:09:42.577043 | paid      |           5 |      322.00
+    20025 | Ibrahim Ramazanzade | 2025-12-15 16:00:00        | completed |           2 |       64.00
+    20024 | Alinur Zamanli      | 2025-12-03 14:30:00        | paid      |           3 |       63.00
+    20022 | Ali Iskandarli      | 2025-12-01 10:15:00        | completed |           2 |      108.00
 (5 rows)
 
 -- [ALLOWED] 2. Query mv_monthly_sales

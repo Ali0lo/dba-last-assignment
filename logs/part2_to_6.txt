@@ -83,18 +83,18 @@ CREATE TABLE
 -- Seed Data: 12 Customers (Customers 11 and 12 intentionally have ZERO orders)
 -- ----------------------------------------------------------------------------
 INSERT INTO customers (full_name, email, department, created_at) VALUES
-    ('Aysel Aliyeva',     'aysel.aliyeva@campus.edu.az',     'Computer Engineering',   '2025-09-01 09:15:00'),
-    ('Murad Mammadov',    'murad.mammadov@campus.edu.az',    'Information Security',   '2025-09-02 10:30:00'),
-    ('Leyla Hasanova',    'leyla.hasanova@campus.edu.az',    'Data Science',           '2025-09-03 11:05:00'),
-    ('Rashad Guliyev',    'rashad.guliyev@campus.edu.az',    'Electrical Engineering', '2025-09-04 13:20:00'),
-    ('Sabina Karimova',   'sabina.karimova@campus.edu.az',   'Applied Mathematics',    '2025-09-05 14:45:00'),
-    ('Elvin Huseynov',    'elvin.huseynov@campus.edu.az',    'Computer Science',       '2025-09-06 15:10:00'),
-    ('Narmin Rzayeva',    'narmin.rzayeva@campus.edu.az',    'Business Administration','2025-09-07 16:00:00'),
-    ('Kamran Babayev',    'kamran.babayev@campus.edu.az',    'Mechanical Engineering', '2025-09-08 09:50:00'),
-    ('Gunel Safarova',    'gunel.safarova@campus.edu.az',    'Economics',              '2025-09-09 12:25:00'),
-    ('Farid Ismayilov',   'farid.ismayilov@campus.edu.az',   'Computer Engineering',   '2025-09-10 17:40:00'),
-    ('Nigar Mammadova',   'nigar.mammadova@campus.edu.az',   'Architecture',           '2025-09-12 10:00:00'),
-    ('Tural Hasanli',     'tural.hasanli@campus.edu.az',     'Physics',                '2025-09-14 11:30:00');
+    ('Nihat Ismayilzade',   'nihat.ismayilzade@campus.edu.az',   'Computer Engineering',   '2025-09-01 09:15:00'),
+    ('Ali Iskandarli',      'ali.iskandarli@campus.edu.az',      'Information Security',   '2025-09-02 10:30:00'),
+    ('Ali Abdulov',         'ali.abdulov@campus.edu.az',         'Data Science',           '2025-09-03 11:05:00'),
+    ('Alinur Zamanli',      'alinur.zamanli@campus.edu.az',      'Electrical Engineering', '2025-09-04 13:20:00'),
+    ('Ibrahim Ramazanzade', 'ibrahim.ramazanzade@campus.edu.az', 'Applied Mathematics',    '2025-09-05 14:45:00'),
+    ('Anar Alakbarli',      'anar.alakbarli@campus.edu.az',      'Computer Science',       '2025-09-06 15:10:00'),
+    ('Xeyal Alizade',       'xeyal.alizade@campus.edu.az',       'Business Administration','2025-09-07 16:00:00'),
+    ('Kanan Guliyev',       'kanan.guliyev@campus.edu.az',       'Mechanical Engineering', '2025-09-08 09:50:00'),
+    ('Elmir Ismayilov',     'elmir.ismayilov@campus.edu.az',     'Economics',              '2025-09-09 12:25:00'),
+    ('Farid Ismayilov',     'farid.ismayilov@campus.edu.az',     'Computer Engineering',   '2025-09-10 17:40:00'),
+    ('Nigar Mammadova',     'nigar.mammadova@campus.edu.az',     'Architecture',           '2025-09-12 10:00:00'),
+    ('Tural Hasanli',       'tural.hasanli@campus.edu.az',       'Physics',                '2025-09-14 11:30:00');
 INSERT 0 12
 -- ----------------------------------------------------------------------------
 -- Seed Data: 5 Categories
@@ -291,28 +291,28 @@ SELECT
 FROM orders o
 INNER JOIN customers c ON o.customer_id = c.customer_id
 ORDER BY o.order_date DESC, o.order_id DESC;
- order_id |  customer_name  |       department        |     order_date      |  status   
-----------+-----------------+-------------------------+---------------------+-----------
-       20 | Farid Ismayilov | Computer Engineering    | 2025-11-14 16:30:00 | pending
-       19 | Gunel Safarova  | Economics               | 2025-11-10 14:50:00 | paid
-       18 | Kamran Babayev  | Mechanical Engineering  | 2025-11-06 11:05:00 | completed
-       17 | Narmin Rzayeva  | Business Administration | 2025-11-02 15:15:00 | completed
-       16 | Elvin Huseynov  | Computer Science        | 2025-10-29 13:35:00 | paid
-       15 | Sabina Karimova | Applied Mathematics     | 2025-10-25 10:55:00 | completed
-       14 | Rashad Guliyev  | Electrical Engineering  | 2025-10-21 16:45:00 | completed
-       13 | Leyla Hasanova  | Data Science            | 2025-10-18 11:20:00 | paid
-       12 | Murad Mammadov  | Information Security    | 2025-10-14 14:00:00 | completed
-       11 | Aysel Aliyeva   | Computer Engineering    | 2025-10-10 09:30:00 | completed
-       10 | Farid Ismayilov | Computer Engineering    | 2025-10-06 17:10:00 | completed
-        9 | Gunel Safarova  | Economics               | 2025-10-03 12:40:00 | completed
-        8 | Kamran Babayev  | Mechanical Engineering  | 2025-10-01 10:00:00 | completed
-        7 | Narmin Rzayeva  | Business Administration | 2025-09-28 15:50:00 | completed
-        6 | Elvin Huseynov  | Computer Science        | 2025-09-25 13:15:00 | completed
-        5 | Sabina Karimova | Applied Mathematics     | 2025-09-22 11:30:00 | completed
-        4 | Rashad Guliyev  | Electrical Engineering  | 2025-09-20 16:05:00 | completed
-        3 | Leyla Hasanova  | Data Science            | 2025-09-18 09:45:00 | completed
-        2 | Murad Mammadov  | Information Security    | 2025-09-16 14:20:00 | completed
-        1 | Aysel Aliyeva   | Computer Engineering    | 2025-09-15 10:12:00 | completed
+ order_id |    customer_name    |       department        |     order_date      |  status   
+----------+---------------------+-------------------------+---------------------+-----------
+       20 | Farid Ismayilov     | Computer Engineering    | 2025-11-14 16:30:00 | pending
+       19 | Elmir Ismayilov     | Economics               | 2025-11-10 14:50:00 | paid
+       18 | Kanan Guliyev       | Mechanical Engineering  | 2025-11-06 11:05:00 | completed
+       17 | Xeyal Alizade       | Business Administration | 2025-11-02 15:15:00 | completed
+       16 | Anar Alakbarli      | Computer Science        | 2025-10-29 13:35:00 | paid
+       15 | Ibrahim Ramazanzade | Applied Mathematics     | 2025-10-25 10:55:00 | completed
+       14 | Alinur Zamanli      | Electrical Engineering  | 2025-10-21 16:45:00 | completed
+       13 | Ali Abdulov         | Data Science            | 2025-10-18 11:20:00 | paid
+       12 | Ali Iskandarli      | Information Security    | 2025-10-14 14:00:00 | completed
+       11 | Nihat Ismayilzade   | Computer Engineering    | 2025-10-10 09:30:00 | completed
+       10 | Farid Ismayilov     | Computer Engineering    | 2025-10-06 17:10:00 | completed
+        9 | Elmir Ismayilov     | Economics               | 2025-10-03 12:40:00 | completed
+        8 | Kanan Guliyev       | Mechanical Engineering  | 2025-10-01 10:00:00 | completed
+        7 | Xeyal Alizade       | Business Administration | 2025-09-28 15:50:00 | completed
+        6 | Anar Alakbarli      | Computer Science        | 2025-09-25 13:15:00 | completed
+        5 | Ibrahim Ramazanzade | Applied Mathematics     | 2025-09-22 11:30:00 | completed
+        4 | Alinur Zamanli      | Electrical Engineering  | 2025-09-20 16:05:00 | completed
+        3 | Ali Abdulov         | Data Science            | 2025-09-18 09:45:00 | completed
+        2 | Ali Iskandarli      | Information Security    | 2025-09-16 14:20:00 | completed
+        1 | Nihat Ismayilzade   | Computer Engineering    | 2025-09-15 10:12:00 | completed
 (20 rows)
 
 -- Query 3: Find customers who have never ordered anything (LEFT JOIN)
@@ -371,20 +371,20 @@ SELECT
 FROM customers c
 LEFT JOIN customer_spending cs ON c.customer_id = cs.customer_id
 ORDER BY total_spent DESC, c.customer_id ASC;
- customer_id |    full_name    |       department        | order_count | total_spent 
--------------+-----------------+-------------------------+-------------+-------------
-           3 | Leyla Hasanova  | Data Science            |           2 |      257.40
-           1 | Aysel Aliyeva   | Computer Engineering    |           2 |      253.00
-          10 | Farid Ismayilov | Computer Engineering    |           2 |      220.50
-           6 | Elvin Huseynov  | Computer Science        |           2 |      214.00
-           9 | Gunel Safarova  | Economics               |           2 |      189.90
-           4 | Rashad Guliyev  | Electrical Engineering  |           2 |      180.40
-           8 | Kamran Babayev  | Mechanical Engineering  |           2 |      166.50
-           2 | Murad Mammadov  | Information Security    |           2 |      164.50
-           5 | Sabina Karimova | Applied Mathematics     |           2 |      146.00
-           7 | Narmin Rzayeva  | Business Administration |           2 |      126.50
-          11 | Nigar Mammadova | Architecture            |           0 |        0.00
-          12 | Tural Hasanli   | Physics                 |           0 |        0.00
+ customer_id |      full_name      |       department        | order_count | total_spent 
+-------------+---------------------+-------------------------+-------------+-------------
+           3 | Ali Abdulov         | Data Science            |           2 |      257.40
+           1 | Nihat Ismayilzade   | Computer Engineering    |           2 |      253.00
+          10 | Farid Ismayilov     | Computer Engineering    |           2 |      220.50
+           6 | Anar Alakbarli      | Computer Science        |           2 |      214.00
+           9 | Elmir Ismayilov     | Economics               |           2 |      189.90
+           4 | Alinur Zamanli      | Electrical Engineering  |           2 |      180.40
+           8 | Kanan Guliyev       | Mechanical Engineering  |           2 |      166.50
+           2 | Ali Iskandarli      | Information Security    |           2 |      164.50
+           5 | Ibrahim Ramazanzade | Applied Mathematics     |           2 |      146.00
+           7 | Xeyal Alizade       | Business Administration |           2 |      126.50
+          11 | Nigar Mammadova     | Architecture            |           0 |        0.00
+          12 | Tural Hasanli       | Physics                 |           0 |        0.00
 (12 rows)
 
 -- Query 6: Combine low-stock products (< 25) and premium products (>= 65.00) with UNION
@@ -511,18 +511,18 @@ SELECT
 FROM latest_customer_orders
 WHERE row_num = 1
 ORDER BY most_recent_order_date DESC, customer_id ASC;
- customer_id |    full_name    | most_recent_order_id | most_recent_order_date |  status   
--------------+-----------------+----------------------+------------------------+-----------
-          10 | Farid Ismayilov |                   20 | 2025-11-14 16:30:00    | pending
-           9 | Gunel Safarova  |                   19 | 2025-11-10 14:50:00    | paid
-           8 | Kamran Babayev  |                   18 | 2025-11-06 11:05:00    | completed
-           7 | Narmin Rzayeva  |                   17 | 2025-11-02 15:15:00    | completed
-           6 | Elvin Huseynov  |                   16 | 2025-10-29 13:35:00    | paid
-           5 | Sabina Karimova |                   15 | 2025-10-25 10:55:00    | completed
-           4 | Rashad Guliyev  |                   14 | 2025-10-21 16:45:00    | completed
-           3 | Leyla Hasanova  |                   13 | 2025-10-18 11:20:00    | paid
-           2 | Murad Mammadov  |                   12 | 2025-10-14 14:00:00    | completed
-           1 | Aysel Aliyeva   |                   11 | 2025-10-10 09:30:00    | completed
+ customer_id |      full_name      | most_recent_order_id | most_recent_order_date |  status   
+-------------+---------------------+----------------------+------------------------+-----------
+          10 | Farid Ismayilov     |                   20 | 2025-11-14 16:30:00    | pending
+           9 | Elmir Ismayilov     |                   19 | 2025-11-10 14:50:00    | paid
+           8 | Kanan Guliyev       |                   18 | 2025-11-06 11:05:00    | completed
+           7 | Xeyal Alizade       |                   17 | 2025-11-02 15:15:00    | completed
+           6 | Anar Alakbarli      |                   16 | 2025-10-29 13:35:00    | paid
+           5 | Ibrahim Ramazanzade |                   15 | 2025-10-25 10:55:00    | completed
+           4 | Alinur Zamanli      |                   14 | 2025-10-21 16:45:00    | completed
+           3 | Ali Abdulov         |                   13 | 2025-10-18 11:20:00    | paid
+           2 | Ali Iskandarli      |                   12 | 2025-10-14 14:00:00    | completed
+           1 | Nihat Ismayilzade   |                   11 | 2025-10-10 09:30:00    | completed
 (10 rows)
 
 -- ============================================================================
@@ -604,12 +604,12 @@ SELECT
 FROM customers
 WHERE customer_id IN (1, 3, 10, 11)
 ORDER BY customer_id;
- customer_id |    full_name    | total_spent 
--------------+-----------------+-------------
-           1 | Aysel Aliyeva   |      253.00
-           3 | Leyla Hasanova  |      257.40
-          10 | Farid Ismayilov |      220.50
-          11 | Nigar Mammadova |        0.00
+ customer_id |     full_name     | total_spent 
+-------------+-------------------+-------------
+           1 | Nihat Ismayilzade |      253.00
+           3 | Ali Abdulov       |      257.40
+          10 | Farid Ismayilov   |      220.50
+          11 | Nigar Mammadova   |        0.00
 (4 rows)
 
 -- 2. Trigger: Automatically decrement products.stock AFTER INSERT on order_items
