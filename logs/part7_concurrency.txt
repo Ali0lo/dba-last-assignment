@@ -1,0 +1,111 @@
+============================================================================
+CE-403 DBA Final Project — Part 7.4: Two-Session Concurrency & Isolation Log
+Target: pg-primary (ubuntu@192.168.56.101) | Database: campus_store
+Generated: 2026-12-26T00:16:19+04:00
+============================================================================
+
+--- [0] Verify Two Independent Concurrent PostgreSQL Backend Sessions ---
+[Init-A] SESSION A (Reader) — Check backend PID
+  SQL> SELECT pg_backend_pid() AS session_a_backend_pid;
+       session_a_backend_pid 
+       -----------------------
+                         5228
+       (1 row)
+
+[Init-B] SESSION B (Writer) — Check backend PID
+  SQL> SELECT pg_backend_pid() AS session_b_backend_pid;
+       session_b_backend_pid 
+       -----------------------
+                         5229
+       (1 row)
+
+============================================================================
+
+TEST 1: DEFAULT ISOLATION (READ COMMITTED) — NON-REPEATABLE READ OCCURS
+
+============================================================================
+
+[T1] SESSION A (Reader) — Start transaction under default READ COMMITTED
+  SQL> BEGIN;
+       (OK)
+
+[T2] SESSION A (Reader) — Verify active isolation level
+  SQL> SHOW transaction_isolation;
+       transaction_isolation 
+       -----------------------
+        read committed
+       (1 row)
+
+[T3] SESSION A (Reader) — First read of Product 5 price inside Session A transaction
+  SQL> SELECT product_id, sku, name, price AS first_read_price FROM products WHERE product_id = 5;
+       product_id |      sku      |              name               | first_read_price 
+       ------------+---------------+---------------------------------+------------------
+                 5 | TECH-MOUSE-02 | Wireless Ergonomic Campus Mouse |            24.50
+       (1 row)
+
+[T4] SESSION B (Writer) — Concurrent Session B updates Product 5 price (24.50 -> 27.50) and COMMITs
+  SQL> BEGIN; UPDATE products SET price = 27.50 WHERE product_id = 5 RETURNING product_id, sku, price AS committed_by_b; COMMIT;
+       product_id |      sku      | committed_by_b 
+       ------------+---------------+----------------
+                 5 | TECH-MOUSE-02 |          27.50
+       (1 row)
+
+[T5] SESSION A (Reader) — Session A re-reads Product 5 inside the SAME open transaction -> SEES NEW VALUE (Non-Repeatable Read!)
+  SQL> SELECT product_id, sku, name, price AS second_read_price FROM products WHERE product_id = 5;
+       product_id |      sku      |              name               | second_read_price 
+       ------------+---------------+---------------------------------+-------------------
+                 5 | TECH-MOUSE-02 | Wireless Ergonomic Campus Mouse |             27.50
+       (1 row)
+
+[T6] SESSION A (Reader) — Close Session A transaction
+  SQL> COMMIT;
+       (OK)
+
+============================================================================
+
+TEST 2: REPEATABLE READ ISOLATION — NON-REPEATABLE READ PREVENTED
+
+============================================================================
+
+[T1] SESSION A (Reader) — Start transaction with REPEATABLE READ isolation
+  SQL> BEGIN ISOLATION LEVEL REPEATABLE READ;
+       (OK)
+
+[T2] SESSION A (Reader) — Verify active isolation level
+  SQL> SHOW transaction_isolation;
+       transaction_isolation 
+       -----------------------
+        repeatable read
+       (1 row)
+
+[T3] SESSION A (Reader) — First read of Product 5 price establishes Session A transaction snapshot (27.50)
+  SQL> SELECT product_id, sku, name, price AS snapshot_first_read FROM products WHERE product_id = 5;
+       product_id |      sku      |              name               | snapshot_first_read 
+       ------------+---------------+---------------------------------+---------------------
+                 5 | TECH-MOUSE-02 | Wireless Ergonomic Campus Mouse |               27.50
+       (1 row)
+
+[T4] SESSION B (Writer) — Concurrent Session B updates Product 5 price (27.50 -> 29.90) and COMMITs
+  SQL> BEGIN; UPDATE products SET price = 29.90 WHERE product_id = 5 RETURNING product_id, sku, price AS committed_by_b; COMMIT;
+       product_id |      sku      | committed_by_b 
+       ------------+---------------+----------------
+                 5 | TECH-MOUSE-02 |          29.90
+       (1 row)
+
+[T5] SESSION A (Reader) — Session A re-reads Product 5 inside the SAME REPEATABLE READ transaction -> STILL SEES 27.50 (Non-Repeatable Read Prevented!)
+  SQL> SELECT product_id, sku, name, price AS snapshot_second_read FROM products WHERE product_id = 5;
+       product_id |      sku      |              name               | snapshot_second_read 
+       ------------+---------------+---------------------------------+----------------------
+                 5 | TECH-MOUSE-02 | Wireless Ergonomic Campus Mouse |                27.50
+       (1 row)
+
+[T6] SESSION A (Reader) — Commit Session A transaction (releases repeatable-read snapshot)
+  SQL> COMMIT;
+       (OK)
+
+[T7] SESSION A (Reader) — Session A reads Product 5 in a new statement AFTER COMMIT -> now sees 29.90
+  SQL> SELECT product_id, sku, name, price AS post_commit_read FROM products WHERE product_id = 5;
+       product_id |      sku      |              name               | post_commit_read 
+       ------------+---------------+---------------------------------+------------------
+                 5 | TECH-MOUSE-02 | Wireless Ergonomic Campus Mouse |            29.90
+       (1 row)
