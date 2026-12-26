@@ -1,0 +1,16 @@
+version: 2
+ethernets:
+  natnic:
+    match:
+      macaddress: "08:00:27:40:30:02"
+    set-name: eth0
+    dhcp4: true
+  hostnic:
+    match:
+      macaddress: "08:00:27:40:31:02"
+    set-name: eth1
+    dhcp4: true
+    optional: true
+    dhcp4-overrides:
+      use-routes: false
+      use-dns: false

@@ -1,0 +1,192 @@
+========================================================================
+CE-403 DBA Final Project - Phase 1: Environment & PostgreSQL 16 Setup
+Generated: 2026-12-26T00:03:13+04:00
+========================================================================
+
+--- [1] Host Architecture & VirtualBox Environment ---
+$ uname -m
+arm64
+
+$ VBoxManage --version
+7.2.24r175303
+
+$ VBoxManage list vms
+"pg-primary" {cef4f1ef-c28f-4a41-be5d-07a43bd80d2d}
+"pg-replica" {bcc4c9c6-91bf-4ceb-81ec-ecc73c214e31}
+
+$ VBoxManage list runningvms
+"pg-primary" {cef4f1ef-c28f-4a41-be5d-07a43bd80d2d}
+"pg-replica" {bcc4c9c6-91bf-4ceb-81ec-ecc73c214e31}
+
+$ VBoxManage list hostonlynets
+Name:            pgnet0
+GUID:            47e6e579-0b35-49a4-8622-ba7e6c3c21c5
+
+State:           Enabled
+NetworkMask:     255.255.255.0
+LowerIP:         192.168.56.100
+UpperIP:         192.168.56.200
+VBoxNetworkName: hostonly-pgnet0
+
+
+--- [2] SSH & System Verification on pg-primary (192.168.56.101) ---
+$ ssh ubuntu@192.168.56.101 hostname && lsb_release -ds && uname -mrs && echo CPUs: $(nproc) && free -h && df -h / && ip -4 -br addr
+pg-primary
+Ubuntu 24.04.5 LTS
+Linux 6.8.0-155-generic aarch64
+CPUs: 2
+               total        used        free      shared  buff/cache   available
+Mem:           1.9Gi       306Mi       727Mi        13Mi       1.0Gi       1.6Gi
+Swap:             0B          0B          0B
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/sda1        14G  2.3G   12G  17% /
+lo               UNKNOWN        127.0.0.1/8 
+eth0             UP             10.0.2.15/24 metric 100 
+eth1             UP             192.168.56.101/24 metric 100 
+
+--- [3] SSH & System Verification on pg-replica (192.168.56.102) ---
+$ ssh ubuntu@192.168.56.102 hostname && lsb_release -ds && uname -mrs && echo CPUs: $(nproc) && free -h && df -h / && ip -4 -br addr
+pg-replica
+Ubuntu 24.04.5 LTS
+Linux 6.8.0-155-generic aarch64
+CPUs: 2
+               total        used        free      shared  buff/cache   available
+Mem:           1.9Gi       297Mi       689Mi        14Mi       1.1Gi       1.6Gi
+Swap:             0B          0B          0B
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/sda1        14G  2.3G   12G  17% /
+lo               UNKNOWN        127.0.0.1/8 
+eth0             UP             10.0.2.15/24 metric 100 
+eth1             UP             192.168.56.102/24 metric 100 
+
+--- [4] VM-to-VM Network Connectivity (Bidirectional Ping) ---
+$ ssh ubuntu@192.168.56.101 ping -c 4 192.168.56.102 && ping -c 2 pg-replica
+PING 192.168.56.102 (192.168.56.102) 56(84) bytes of data.
+64 bytes from 192.168.56.102: icmp_seq=1 ttl=64 time=0.293 ms
+64 bytes from 192.168.56.102: icmp_seq=2 ttl=64 time=0.391 ms
+64 bytes from 192.168.56.102: icmp_seq=3 ttl=64 time=0.668 ms
+64 bytes from 192.168.56.102: icmp_seq=4 ttl=64 time=0.400 ms
+
+--- 192.168.56.102 ping statistics ---
+4 packets transmitted, 4 received, 0% packet loss, time 3055ms
+rtt min/avg/max/mdev = 0.293/0.438/0.668/0.139 ms
+PING pg-replica (192.168.56.102) 56(84) bytes of data.
+64 bytes from pg-replica (192.168.56.102): icmp_seq=1 ttl=64 time=0.439 ms
+64 bytes from pg-replica (192.168.56.102): icmp_seq=2 ttl=64 time=0.457 ms
+
+--- pg-replica ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1021ms
+rtt min/avg/max/mdev = 0.439/0.448/0.457/0.009 ms
+
+$ ssh ubuntu@192.168.56.102 ping -c 4 192.168.56.101 && ping -c 2 pg-primary
+PING 192.168.56.101 (192.168.56.101) 56(84) bytes of data.
+64 bytes from 192.168.56.101: icmp_seq=1 ttl=64 time=0.229 ms
+64 bytes from 192.168.56.101: icmp_seq=2 ttl=64 time=0.237 ms
+64 bytes from 192.168.56.101: icmp_seq=3 ttl=64 time=0.328 ms
+64 bytes from 192.168.56.101: icmp_seq=4 ttl=64 time=0.454 ms
+
+--- 192.168.56.101 ping statistics ---
+4 packets transmitted, 4 received, 0% packet loss, time 3082ms
+rtt min/avg/max/mdev = 0.229/0.312/0.454/0.090 ms
+PING pg-primary (192.168.56.101) 56(84) bytes of data.
+64 bytes from pg-primary (192.168.56.101): icmp_seq=1 ttl=64 time=0.177 ms
+64 bytes from pg-primary (192.168.56.101): icmp_seq=2 ttl=64 time=0.723 ms
+
+--- pg-primary ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1021ms
+rtt min/avg/max/mdev = 0.177/0.450/0.723/0.273 ms
+
+--- [5] PostgreSQL 16 Status on pg-primary (192.168.56.101) ---
+$ ssh ubuntu@192.168.56.101 dpkg -l | grep postgresql && psql --version && pg_lsclusters && sudo systemctl is-enabled postgresql && sudo systemctl status postgresql --no-pager && sudo systemctl status postgresql@16-main --no-pager && sudo -u postgres psql -c 'SELECT version();'
+ii  postgresql-16                   16.16-0ubuntu0.24.04.1                           arm64        The World's Most Advanced Open Source Relational Database
+ii  postgresql-client-16            16.16-0ubuntu0.24.04.1                           arm64        front-end programs for PostgreSQL 16
+ii  postgresql-client-common        257build1.1                                      all          manager for multiple PostgreSQL client versions
+ii  postgresql-common               257build1.1                                      all          PostgreSQL database-cluster manager
+ii  postgresql-contrib              16+257build1.1                                   all          additional facilities for PostgreSQL (supported version)
+psql (PostgreSQL) 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)
+Ver Cluster Port Status Owner    Data directory              Log file
+16  main    5432 online postgres /var/lib/postgresql/16/main /var/log/postgresql/postgresql-16-main.log
+enabled
+● postgresql.service - PostgreSQL RDBMS
+     Loaded: loaded (/usr/lib/systemd/system/postgresql.service; enabled; preset: enabled)
+     Active: active (exited) since Fri 2026-12-25 20:02:19 UTC; 1min 4s ago
+   Main PID: 3419 (code=exited, status=0/SUCCESS)
+        CPU: 1ms
+
+Dec 25 20:02:19 pg-primary systemd[1]: Starting postgresql.service - PostgreSQL RDBMS...
+Dec 25 20:02:19 pg-primary systemd[1]: Finished postgresql.service - PostgreSQL RDBMS.
+● postgresql@16-main.service - PostgreSQL Cluster 16-main
+     Loaded: loaded (/usr/lib/systemd/system/postgresql@.service; enabled-runtime; preset: enabled)
+     Active: active (running) since Fri 2026-12-25 20:02:23 UTC; 1min 0s ago
+    Process: 4305 ExecStart=/usr/bin/pg_ctlcluster --skip-systemctl-redirect 16-main start (code=exited, status=0/SUCCESS)
+   Main PID: 4310 (postgres)
+      Tasks: 6 (limit: 2257)
+     Memory: 19.6M (peak: 27.2M)
+        CPU: 136ms
+     CGroup: /system.slice/system-postgresql.slice/postgresql@16-main.service
+             ├─4310 /usr/lib/postgresql/16/bin/postgres -D /var/lib/postgresql/16/main -c config_file=/etc/postgresql/16/main/postgresql.conf
+             ├─4311 "postgres: 16/main: checkpointer "
+             ├─4312 "postgres: 16/main: background writer "
+             ├─4314 "postgres: 16/main: walwriter "
+             ├─4315 "postgres: 16/main: autovacuum launcher "
+             └─4316 "postgres: 16/main: logical replication launcher "
+
+Dec 25 20:02:21 pg-primary systemd[1]: Starting postgresql@16-main.service - PostgreSQL Cluster 16-main...
+Dec 25 20:02:23 pg-primary systemd[1]: Started postgresql@16-main.service - PostgreSQL Cluster 16-main.
+                                                                    version                                                                     
+------------------------------------------------------------------------------------------------------------------------------------------------
+ PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on aarch64-unknown-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+(1 row)
+
+
+--- [6] PostgreSQL 16 Status on pg-replica (192.168.56.102) ---
+$ ssh ubuntu@192.168.56.102 dpkg -l | grep postgresql && psql --version && pg_lsclusters && sudo systemctl is-enabled postgresql && sudo systemctl status postgresql --no-pager && sudo systemctl status postgresql@16-main --no-pager && sudo -u postgres psql -c 'SELECT version();'
+ii  postgresql-16                   16.16-0ubuntu0.24.04.1                           arm64        The World's Most Advanced Open Source Relational Database
+ii  postgresql-client-16            16.16-0ubuntu0.24.04.1                           arm64        front-end programs for PostgreSQL 16
+ii  postgresql-client-common        257build1.1                                      all          manager for multiple PostgreSQL client versions
+ii  postgresql-common               257build1.1                                      all          PostgreSQL database-cluster manager
+ii  postgresql-contrib              16+257build1.1                                   all          additional facilities for PostgreSQL (supported version)
+psql (PostgreSQL) 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)
+Ver Cluster Port Status Owner    Data directory              Log file
+16  main    5432 online postgres /var/lib/postgresql/16/main /var/log/postgresql/postgresql-16-main.log
+enabled
+● postgresql.service - PostgreSQL RDBMS
+     Loaded: loaded (/usr/lib/systemd/system/postgresql.service; enabled; preset: enabled)
+     Active: active (exited) since Fri 2026-12-25 20:02:08 UTC; 1min 14s ago
+   Main PID: 3743 (code=exited, status=0/SUCCESS)
+        CPU: 1ms
+
+Dec 25 20:02:08 pg-replica systemd[1]: Starting postgresql.service - PostgreSQL RDBMS...
+Dec 25 20:02:08 pg-replica systemd[1]: Finished postgresql.service - PostgreSQL RDBMS.
+● postgresql@16-main.service - PostgreSQL Cluster 16-main
+     Loaded: loaded (/usr/lib/systemd/system/postgresql@.service; enabled-runtime; preset: enabled)
+     Active: active (running) since Fri 2026-12-25 20:02:12 UTC; 1min 10s ago
+    Process: 4617 ExecStart=/usr/bin/pg_ctlcluster --skip-systemctl-redirect 16-main start (code=exited, status=0/SUCCESS)
+   Main PID: 4622 (postgres)
+      Tasks: 6 (limit: 2257)
+     Memory: 19.5M (peak: 27.2M)
+        CPU: 177ms
+     CGroup: /system.slice/system-postgresql.slice/postgresql@16-main.service
+             ├─4622 /usr/lib/postgresql/16/bin/postgres -D /var/lib/postgresql/16/main -c config_file=/etc/postgresql/16/main/postgresql.conf
+             ├─4623 "postgres: 16/main: checkpointer "
+             ├─4624 "postgres: 16/main: background writer "
+             ├─4626 "postgres: 16/main: walwriter "
+             ├─4627 "postgres: 16/main: autovacuum launcher "
+             └─4628 "postgres: 16/main: logical replication launcher "
+
+Dec 25 20:02:10 pg-replica systemd[1]: Starting postgresql@16-main.service - PostgreSQL Cluster 16-main...
+Dec 25 20:02:12 pg-replica systemd[1]: Started postgresql@16-main.service - PostgreSQL Cluster 16-main.
+                                                                    version                                                                     
+------------------------------------------------------------------------------------------------------------------------------------------------
+ PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on aarch64-unknown-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+(1 row)
+
+
+--- [7] VirtualBox Snapshot Verification on pg-primary ---
+$ VBoxManage snapshot pg-primary take "clean-install" --description="Phase 1: Clean Ubuntu 24.04 LTS + PostgreSQL 16 installation"
+0%...10%...20%...30%...40%...50%...60%...70%...80%...90%...100%
+Snapshot taken. UUID: c262c052-3bba-4373-82c9-503a548196d3
+
+$ VBoxManage snapshot pg-primary list --details
+   Name: clean-install (UUID: c262c052-3bba-4373-82c9-503a548196d3) *
+   Description: Phase 1: Clean Ubuntu 24.04 LTS + PostgreSQL 16 installation
