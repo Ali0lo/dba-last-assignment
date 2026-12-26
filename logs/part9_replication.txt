@@ -1,0 +1,200 @@
+============================================================================
+CE-403 DBA Final Project — Part 9: Streaming Replication & Failover Log
+Primary: pg-primary (192.168.56.101) -> Replica: pg-replica (192.168.56.102)
+Generated: 2026-12-26T00:28:50+04:00
+============================================================================
+
+--- [9.1] Configure pg-primary (192.168.56.101) for Streaming Replication ---
+$ ssh ubuntu@192.168.56.101 "grep -E '^(listen_addresses|wal_level|max_wal_senders|wal_keep_size|password_encryption)' /etc/postgresql/16/main/postgresql.conf"
+listen_addresses = '*'
+password_encryption = scram-sha-256
+wal_level = replica
+max_wal_senders = 10
+wal_keep_size = '64MB'
+
+--- Create 'replicator' Role with SCRAM-SHA-256 Password ---
+SET password_encryption = 'scram-sha-256';
+SET
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'replicator') THEN
+        CREATE ROLE replicator WITH REPLICATION LOGIN PASSWORD 'Repl1cator_Campus#2026_Pg';
+    ELSE
+        ALTER ROLE replicator WITH REPLICATION LOGIN PASSWORD 'Repl1cator_Campus#2026_Pg';
+    END IF;
+END;
+$$;
+DO
+SELECT rolname, rolreplication, rolcanlogin, SPLIT_PART(rolpassword, '$', 1) AS hash_algo
+FROM pg_authid
+WHERE rolname = 'replicator';
+  rolname   | rolreplication | rolcanlogin |   hash_algo   
+------------+----------------+-------------+---------------
+ replicator | t              | t           | SCRAM-SHA-256
+(1 row)
+
+
+--- Verify Strict pg_hba.conf Replication Rule (ONLY 192.168.56.102/32) & Restart pg-primary ---
+$ ssh ubuntu@192.168.56.101 "sudo grep -v -E '^\s*(#|$)' /etc/postgresql/16/main/pg_hba.conf"
+local   all             postgres                                peer
+local   all             all                                     scram-sha-256
+host    all             all             127.0.0.1/32            scram-sha-256
+host    all             all             ::1/128                 scram-sha-256
+host    all             all             192.168.56.0/24         scram-sha-256
+host    replication     replicator      192.168.56.102/32       scram-sha-256
+
+$ ssh ubuntu@192.168.56.101 "sudo systemctl restart postgresql && ss -tlnp | grep 5432"
+LISTEN 0      200          0.0.0.0:5432      0.0.0.0:*    users:(("postgres",pid=6247,fd=6))                     
+LISTEN 0      200             [::]:5432         [::]:*    users:(("postgres",pid=6247,fd=7))                     
+
+--- [9.2] Initialize Standby on pg-replica (192.168.56.102) via pg_basebackup ---
+$ ssh ubuntu@192.168.56.102 "cd /tmp && sudo -u postgres PGPASSWORD='<REDACTED>' pg_basebackup -h 192.168.56.101 -U replicator -D /var/lib/postgresql/16/main -Fp -Xs -P -R"
+waiting for checkpoint
+33669/33669 kB (100%), 0/1 tablespace
+33669/33669 kB (100%), 1/1 tablespace
+
+--- Verify standby.signal & postgresql.auto.conf Ownership and Start pg-replica ---
+$ ssh ubuntu@192.168.56.102 "sudo ls -la /var/lib/postgresql/16/main/standby.signal /var/lib/postgresql/16/main/postgresql.auto.conf"
+-rw------- 1 postgres postgres 415 Dec 25 20:28 /var/lib/postgresql/16/main/postgresql.auto.conf
+-rw------- 1 postgres postgres   0 Dec 25 20:28 /var/lib/postgresql/16/main/standby.signal
+
+$ ssh ubuntu@192.168.56.102 "sudo systemctl start postgresql && sudo systemctl status postgresql@16-main --no-pager"
+● postgresql@16-main.service - PostgreSQL Cluster 16-main
+     Loaded: loaded (/usr/lib/systemd/system/postgresql@.service; enabled-runtime; preset: enabled)
+     Active: active (running) since Fri 2026-12-25 20:28:56 UTC; 13ms ago
+    Process: 5455 ExecStart=/usr/bin/pg_ctlcluster --skip-systemctl-redirect 16-main start (code=exited, status=0/SUCCESS)
+   Main PID: 5460 (postgres)
+      Tasks: 5 (limit: 2257)
+     Memory: 17.8M (peak: 26.7M)
+        CPU: 97ms
+     CGroup: /system.slice/system-postgresql.slice/postgresql@16-main.service
+             ├─5460 /usr/lib/postgresql/16/bin/postgres -D /var/lib/postgresql/16/main -c config_file=/etc/postgresql/16/main/postgresql.conf
+             ├─5461 "postgres: 16/main: checkpointer "
+             ├─5462 "postgres: 16/main: background writer "
+             ├─5463 "postgres: 16/main: startup waiting for 000000010000000000000003"
+             └─5464 "postgres: 16/main: walreceiver "
+
+Dec 25 20:28:54 pg-replica systemd[1]: Starting postgresql@16-main.service - PostgreSQL Cluster 16-main...
+Dec 25 20:28:56 pg-replica systemd[1]: Started postgresql@16-main.service - PostgreSQL Cluster 16-main.
+
+============================================================================
+--- [9.3] Prove Live Streaming Replication & Standby Read-Only Protection ---
+============================================================================
+
+(a) On pg-primary (192.168.56.101): Query pg_stat_replication
+SELECT pid, usename, application_name, client_addr, state, sync_state, sent_lsn, replay_lsn FROM pg_stat_replication;
+ pid  |  usename   | application_name |  client_addr   |   state   | sync_state | sent_lsn  | replay_lsn 
+------+------------+------------------+----------------+-----------+------------+-----------+------------
+ 6272 | replicator | 16/main          | 192.168.56.102 | streaming | async      | 0/3000000 | 0/3000000
+(1 row)
+
+
+(b) On pg-primary (192.168.56.101): Insert new product 'REPL-HOODIE-01'
+INSERT INTO products (category_id, name, sku, price, stock) VALUES (4, 'Limited Edition Replication Hoodie', 'REPL-HOODIE-01', 64.00, 25) RETURNING product_id, category_id, sku, name, price, stock;
+ product_id | category_id |      sku       |                name                | price | stock 
+------------+-------------+----------------+------------------------------------+-------+-------
+         16 |           4 | REPL-HOODIE-01 | Limited Edition Replication Hoodie | 64.00 |    25
+(1 row)
+
+INSERT 0 1
+
+(b-verify) Immediately query 'REPL-HOODIE-01' (and replicated Part 10 roles) on pg-replica (192.168.56.102):
+SELECT product_id, category_id, sku, name, price, stock FROM products WHERE sku = 'REPL-HOODIE-01';
+ product_id | category_id |      sku       |                name                | price | stock 
+------------+-------------+----------------+------------------------------------+-------+-------
+         16 |           4 | REPL-HOODIE-01 | Limited Edition Replication Hoodie | 64.00 |    25
+(1 row)
+
+SELECT rolname, rolcanlogin FROM pg_roles WHERE rolname IN ('store_admin', 'cashier', 'analyst', 'admin_user', 'cashier_user', 'analyst_user', 'replicator') ORDER BY rolname;
+   rolname    | rolcanlogin 
+--------------+-------------
+ admin_user   | t
+ analyst      | f
+ analyst_user | t
+ cashier      | f
+ cashier_user | t
+ replicator   | t
+ store_admin  | f
+(7 rows)
+
+
+(c) On pg-replica (192.168.56.102): Confirm pg_is_in_recovery() = t & attempt blocked write
+SELECT pg_is_in_recovery();
+ pg_is_in_recovery 
+-------------------
+ t
+(1 row)
+
+-- Attempt direct INSERT on read-only standby -> must fail with read-only transaction error
+INSERT INTO products (category_id, name, sku, price, stock)
+VALUES (5, 'Unauthorized Standby Write Test', 'STANDBY-DENY-01', 15.00, 10);
+ERROR:  cannot execute INSERT in a read-only transaction
+============================================================================
+--- [9.4] Take Live 'pre-failover' Snapshots on BOTH VMs Before Failover ---
+============================================================================
+
+$ VBoxManage snapshot pg-primary take pre-failover --description="Online streaming replication primary before failover"
+0%...10%...20%...30%...40%...50%...60%...70%...80%...90%...100%
+Snapshot taken. UUID: b2082484-58ec-4152-8a28-4d3527a7c862
+
+$ VBoxManage snapshot pg-replica take pre-failover --description="Online streaming replication standby before failover"
+0%...10%...20%...30%...40%...50%...60%...70%...80%...90%...100%
+Snapshot taken. UUID: 7960635a-35ac-48f3-a0e1-5a7d8b11ca6d
+
+$ VBoxManage snapshot pg-primary list
+   Name: clean-install (UUID: c262c052-3bba-4373-82c9-503a548196d3)
+   Description: Phase 1: Clean Ubuntu 24.04 LTS + PostgreSQL 16 installation
+      Name: pre-failover (UUID: b2082484-58ec-4152-8a28-4d3527a7c862) *
+      Description: Online streaming replication primary before failover
+
+$ VBoxManage snapshot pg-replica list
+   Name: pre-failover (UUID: 7960635a-35ac-48f3-a0e1-5a7d8b11ca6d) *
+   Description: Online streaming replication standby before failover
+
+============================================================================
+--- [9.5] Execute Manual Failover: Shut Down pg-primary & Promote pg-replica ---
+============================================================================
+
+$ VBoxManage controlvm pg-primary acpipowerbutton
+ACPI shutdown did not complete in time; forcing VBoxManage controlvm pg-primary poweroff...
+0%...10%...20%...30%...40%...50%...60%...70%...80%...90%...100%
+
+$ VBoxManage list runningvms
+"pg-replica" {bcc4c9c6-91bf-4ceb-81ec-ecc73c214e31}
+
+--- Promote pg-replica (192.168.56.102) to Primary & Verify Read/Write Capability ---
+-- Promote standby to standalone read-write primary
+SELECT pg_promote(wait => true, wait_seconds => 30);
+ pg_promote 
+------------
+ t
+(1 row)
+
+-- Confirm recovery mode is now false (f)
+SELECT pg_is_in_recovery();
+ pg_is_in_recovery 
+-------------------
+ f
+(1 row)
+
+-- Insert post-failover product 'FAILOVER-MUG-01' on the newly promoted primary
+INSERT INTO products (category_id, name, sku, price, stock)
+VALUES (5, 'Failover Recovery Commemorative Mug', 'FAILOVER-MUG-01', 15.00, 40)
+RETURNING product_id, category_id, sku, name, price, stock;
+ product_id | category_id |       sku       |                name                 | price | stock 
+------------+-------------+-----------------+-------------------------------------+-------+-------
+         49 |           5 | FAILOVER-MUG-01 | Failover Recovery Commemorative Mug | 15.00 |    40
+(1 row)
+
+INSERT 0 1
+-- Query both pre-failover replicated item and post-failover item on promoted pg-replica
+SELECT product_id, sku, name, price, stock
+FROM products
+WHERE sku IN ('REPL-HOODIE-01', 'FAILOVER-MUG-01')
+ORDER BY product_id;
+ product_id |       sku       |                name                 | price | stock 
+------------+-----------------+-------------------------------------+-------+-------
+         16 | REPL-HOODIE-01  | Limited Edition Replication Hoodie  | 64.00 |    25
+         49 | FAILOVER-MUG-01 | Failover Recovery Commemorative Mug | 15.00 |    40
+(2 rows)
+

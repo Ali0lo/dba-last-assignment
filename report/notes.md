@@ -15,3 +15,27 @@ Before indexing `orders(order_date)` across the 20,020-row `orders` table, Postg
 ## Part 8: Disaster Recovery (DR) Plan (RPO & RTO)
 
 For the university campus store workload, our Disaster Recovery plan defines a **Recovery Point Objective (RPO) of <= 15 minutes** (approaching zero for committed transactions replicated to the standby) and a **Recovery Time Objective (RTO) of < 15 minutes** to prevent order disruption during peak academic periods. Every night at 02:00 local time, an automated job runs `pg_dump -Fc -d campus_store` and copies the compressed custom-format archive off-server via encrypted SCP/object storage with SHA-256 checksum validation and 30-day retention. Between nightly logical backups, continuous Write-Ahead Log (WAL) archiving (`archive_timeout = 15min`) paired with physical streaming replication from `pg-primary` (`192.168.56.101`) to `pg-replica` (`192.168.56.102`) protects in-flight changes against primary host failure. In a primary VM or hardware outage, promoting `pg-replica` to primary and repointing client traffic restores service in under 5 minutes, well within the 15-minute RTO and near-zero RPO targets. In a logical corruption or accidental `DROP` scenario, restoring the latest verified off-server `campus_store.dump` via `pg_restore` (or replaying archived WAL logs to a point in time right before the error) rebuilds all tables, ~20,000+ orders, views, indexes, and triggers in under 2 minutes, as demonstrated in our bare-server `clean-install` snapshot rebuild. Weekly automated test restores onto an isolated staging database continuously verify backup recoverability and schema integrity before an actual incident occurs.
+
+---
+
+## Part 10: Preventing SQL Injection with Parameterized Queries
+
+Parameterized queries (prepared statements) prevent SQL injection by separating the SQL command structure from user-supplied data at the database protocol level, sending query placeholders (`$1` / `%s`) and parameter values in distinct packets so PostgreSQL compiles the execution plan before binding inputs strictly as literal scalar values. Because user input is never interpolated into the SQL string prior to parsing, malicious payloads such as `' OR '1'='1` or `'; DROP TABLE orders; --` cannot alter the query's abstract syntax tree or execute injected statements. Combined with least-privilege database roles (such as `cashier_user` lacking `DELETE` or `DROP` rights), parameterized queries enforce defense-in-depth against injection attacks:
+
+```python
+import psycopg
+
+user_sku_input = "BOOK-DBMS-07' OR '1'='1"
+
+with psycopg.connect("host=192.168.56.101 dbname=campus_store user=cashier_user") as conn:
+    with conn.cursor() as cur:
+        # UNSAFE (vulnerable to SQL injection — returns every row in products):
+        # cur.execute(f"SELECT product_id, name, price FROM products WHERE sku = '{user_sku_input}'")
+
+        # SAFE (parameterized query — treats user_sku_input strictly as a literal SKU string):
+        cur.execute(
+            "SELECT product_id, name, price FROM products WHERE sku = %s",
+            (user_sku_input,),
+        )
+        rows = cur.fetchall()  # Returns 0 rows safely; SQL structure cannot be altered
+```

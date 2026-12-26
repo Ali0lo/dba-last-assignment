@@ -876,3 +876,182 @@ ORDER BY proname;
 SELECT indexname, tablename
 FROM pg_indexes
 WHERE schemaname = 'public' AND indexname = 'idx_orders_order_date';
+
+
+-- ============================================================================
+-- PART 9: STREAMING REPLICATION (pg-primary -> pg-replica) & MANUAL FAILOVER
+-- ============================================================================
+-- Configuration & CLI Workflow (full logs in logs/part9_replication.txt):
+--   1. On pg-primary (192.168.56.101):
+--        /etc/postgresql/16/main/postgresql.conf:
+--          listen_addresses = '*'
+--          wal_level = replica
+--          max_wal_senders = 10
+--          wal_keep_size = '64MB'
+--        /etc/postgresql/16/main/pg_hba.conf:
+--          host replication replicator 192.168.56.102/32 scram-sha-256
+--        sudo systemctl restart postgresql
+--
+--   2. On pg-replica (192.168.56.102):
+--        sudo systemctl stop postgresql
+--        sudo -u postgres rm -rf /var/lib/postgresql/16/main/*
+--        sudo -u postgres env PGPASSWORD='Repl1cator_Campus#2026_Pg' \
+--          pg_basebackup -h 192.168.56.101 -U replicator \
+--          -D /var/lib/postgresql/16/main -Fp -Xs -P -R
+--        sudo systemctl start postgresql
+--
+--   3. Online pre-failover VirtualBox snapshots (on Mac host, pause-and-save online mode):
+--        VBoxManage snapshot pg-primary take pre-failover
+--        VBoxManage snapshot pg-replica take pre-failover
+--
+--   4. Manual Failover (shut down primary, promote replica, verify writes):
+--        VBoxManage controlvm pg-primary acpipowerbutton
+--        -- On pg-replica (192.168.56.102):
+--        --   SELECT pg_promote();
+--        --   SELECT pg_is_in_recovery();  -- returns f
+--        --   INSERT INTO products (category_id, name, sku, price, stock)
+--        --   VALUES (5, 'Failover Recovery Commemorative Mug', 'FAILOVER-MUG-01', 15.00, 40);
+
+SET password_encryption = 'scram-sha-256';
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'replicator') THEN
+        CREATE ROLE replicator WITH REPLICATION LOGIN PASSWORD 'Repl1cator_Campus#2026_Pg';
+    ELSE
+        ALTER ROLE replicator WITH REPLICATION LOGIN PASSWORD 'Repl1cator_Campus#2026_Pg';
+    END IF;
+END;
+$$;
+
+-- Inspect active WAL sender / streaming standby state on pg-primary
+SELECT
+    pid,
+    usename,
+    application_name,
+    client_addr,
+    state,
+    sync_state,
+    sent_lsn,
+    replay_lsn
+FROM pg_stat_replication;
+
+-- Confirm primary recovery mode is false (standby returns true prior to pg_promote)
+SELECT pg_is_in_recovery();
+
+-- Insert replication verification product on pg-primary (replicates in real time to pg-replica)
+INSERT INTO products (category_id, name, sku, price, stock)
+VALUES (4, 'Limited Edition Replication Hoodie', 'REPL-HOODIE-01', 64.00, 25)
+ON CONFLICT (sku) DO NOTHING
+RETURNING product_id, sku, name, price, stock;
+
+
+-- ============================================================================
+-- PART 10: DATABASE SECURITY, LEAST-PRIVILEGE RBAC & SCRAM-SHA-256
+-- ============================================================================
+-- Host Authentication & TCP Verification Workflow (logs/part10_security.txt):
+--   1. /etc/postgresql/16/main/pg_hba.conf:
+--        local   all          postgres                          peer
+--        local   all          all                               scram-sha-256
+--        host    all          all          127.0.0.1/32         scram-sha-256
+--        host    all          all          ::1/128              scram-sha-256
+--        host    all          all          192.168.56.0/24      scram-sha-256
+--        host    replication  replicator   192.168.56.102/32    scram-sha-256
+--   2. Reload PostgreSQL: sudo systemctl reload postgresql
+--   3. Verify least-privilege access over TCP (-h 127.0.0.1) as cashier_user,
+--      analyst_user, and admin_user.
+
+SET password_encryption = 'scram-sha-256';
+SHOW password_encryption;
+
+-- Make stock-decrement trigger function SECURITY DEFINER with locked search_path
+-- so cashier can insert order_items without direct UPDATE privileges on products
+CREATE OR REPLACE FUNCTION fn_decrement_product_stock()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+    UPDATE products
+    SET stock = stock - NEW.quantity
+    WHERE product_id = NEW.product_id;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Product ID % does not exist', NEW.product_id;
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+-- Revoke implicit PUBLIC privileges before granting least-privilege role rights
+REVOKE ALL ON DATABASE campus_store FROM PUBLIC;
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC;
+REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM PUBLIC;
+
+DO $$
+DECLARE
+    r TEXT;
+BEGIN
+    FOREACH r IN ARRAY ARRAY['admin_user', 'cashier_user', 'analyst_user', 'store_admin', 'cashier', 'analyst'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+            EXECUTE format('REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM %I', r);
+            EXECUTE format('REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM %I', r);
+            EXECUTE format('REVOKE ALL PRIVILEGES ON ALL ROUTINES IN SCHEMA public FROM %I', r);
+            EXECUTE format('REVOKE ALL PRIVILEGES ON SCHEMA public FROM %I', r);
+            EXECUTE format('REVOKE ALL PRIVILEGES ON DATABASE campus_store FROM %I', r);
+            EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM %I', r);
+            EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM %I', r);
+            EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON ROUTINES FROM %I', r);
+            EXECUTE format('DROP ROLE %I', r);
+        END IF;
+    END LOOP;
+END;
+$$;
+
+-- Group Role 1: store_admin (full database, schema, table, sequence, and routine access)
+CREATE ROLE store_admin NOLOGIN;
+GRANT ALL PRIVILEGES ON DATABASE campus_store TO store_admin;
+GRANT ALL PRIVILEGES ON SCHEMA public TO store_admin;
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO store_admin;
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO store_admin;
+GRANT ALL PRIVILEGES ON ALL ROUTINES IN SCHEMA public TO store_admin;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO store_admin;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO store_admin;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON ROUTINES TO store_admin;
+
+-- Group Role 2: cashier (SELECT products/orders/order_items; INSERT orders/order_items + sequences)
+CREATE ROLE cashier NOLOGIN;
+GRANT CONNECT ON DATABASE campus_store TO cashier;
+GRANT USAGE ON SCHEMA public TO cashier;
+GRANT SELECT ON products, orders, order_items TO cashier;
+GRANT INSERT ON orders, order_items TO cashier;
+GRANT USAGE, SELECT ON SEQUENCE orders_order_id_seq, order_items_order_item_id_seq TO cashier;
+
+-- Group Role 3: analyst (SELECT ONLY on v_order_summary and mv_monthly_sales)
+CREATE ROLE analyst NOLOGIN;
+GRANT CONNECT ON DATABASE campus_store TO analyst;
+GRANT USAGE ON SCHEMA public TO analyst;
+GRANT SELECT ON v_order_summary, mv_monthly_sales TO analyst;
+
+-- Create login users with strong SCRAM-SHA-256 passwords and grant group memberships
+CREATE ROLE admin_user   WITH LOGIN PASSWORD 'Adm1n_Campus#2026_Pg';
+CREATE ROLE cashier_user WITH LOGIN PASSWORD 'Cash1er_Campus#2026_Pg';
+CREATE ROLE analyst_user WITH LOGIN PASSWORD 'Analy5t_Campus#2026_Pg';
+
+GRANT store_admin TO admin_user;
+GRANT cashier     TO cashier_user;
+GRANT analyst     TO analyst_user;
+
+-- Verify SCRAM-SHA-256 password verifiers in pg_authid
+SELECT
+    rolname,
+    rolcanlogin,
+    SPLIT_PART(rolpassword, '$', 1) AS hash_algorithm,
+    LEFT(rolpassword, 38) || '...'  AS scram_verifier_preview
+FROM pg_authid
+WHERE rolname IN ('replicator', 'store_admin', 'cashier', 'analyst', 'admin_user', 'cashier_user', 'analyst_user')
+ORDER BY rolcanlogin, rolname;

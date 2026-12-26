@@ -1,0 +1,333 @@
+============================================================================
+CE-403 DBA Final Project — Part 10: Security, RBAC & SCRAM-SHA-256 Log
+Target: pg-primary (ubuntu@192.168.56.101) | Database: campus_store
+Generated: 2026-12-26T00:25:41+04:00
+============================================================================
+
+--- [10.1] Configure pg_hba.conf (All TCP host rules = scram-sha-256; local postgres = peer) ---
+$ ssh ubuntu@192.168.56.101 "sudo grep -v -E '^\s*(#|$)' /etc/postgresql/16/main/pg_hba.conf"
+local   all             postgres                                peer
+local   all             all                                     scram-sha-256
+host    all             all             127.0.0.1/32            scram-sha-256
+host    all             all             ::1/128                 scram-sha-256
+host    all             all             192.168.56.0/24         scram-sha-256
+host    replication     replicator      192.168.56.102/32       scram-sha-256
+
+$ ssh ubuntu@192.168.56.101 "sudo -u postgres psql -P pager=off -c 'SELECT line_number, type, database, user_name, address, netmask, auth_method FROM pg_hba_file_rules;'"
+ line_number | type  |   database    |  user_name   |    address     |                 netmask                 |  auth_method  
+-------------+-------+---------------+--------------+----------------+-----------------------------------------+---------------
+           5 | local | {all}         | {postgres}   |                |                                         | peer
+           6 | local | {all}         | {all}        |                |                                         | scram-sha-256
+           9 | host  | {all}         | {all}        | 127.0.0.1      | 255.255.255.255                         | scram-sha-256
+          10 | host  | {all}         | {all}        | ::1            | ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff | scram-sha-256
+          11 | host  | {all}         | {all}        | 192.168.56.0   | 255.255.255.0                           | scram-sha-256
+          14 | host  | {replication} | {replicator} | 192.168.56.102 | 255.255.255.255                         | scram-sha-256
+(6 rows)
+
+
+--- [10.2] Execute Role Creation, Least-Privilege Grants & SCRAM Verification ---
+-- ============================================================================
+-- PART 10: DATABASE SECURITY, LEAST-PRIVILEGE RBAC & SCRAM-SHA-256
+-- ============================================================================
+-- 1. Enforce SCRAM-SHA-256 password hashing before creating login roles
+SET password_encryption = 'scram-sha-256';
+SET
+SHOW password_encryption;
+ password_encryption 
+---------------------
+ scram-sha-256
+(1 row)
+
+-- 2. Upgrade stock-decrement trigger function to SECURITY DEFINER with a locked
+--    search_path so cashier_user can insert order_items (decrementing stock via
+--    the trigger) without having direct UPDATE privileges on products.
+CREATE OR REPLACE FUNCTION fn_decrement_product_stock()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+    UPDATE products
+    SET stock = stock - NEW.quantity
+    WHERE product_id = NEW.product_id;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Product ID % does not exist', NEW.product_id;
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+CREATE FUNCTION
+SELECT proname, prosecdef AS is_security_definer, proconfig
+FROM pg_proc
+WHERE proname = 'fn_decrement_product_stock';
+          proname           | is_security_definer |            proconfig            
+----------------------------+---------------------+---------------------------------
+ fn_decrement_product_stock | t                   | {"search_path=public, pg_temp"}
+(1 row)
+
+-- 3. Revoke implicit PUBLIC privileges to establish strict least-privilege baseline
+REVOKE ALL ON DATABASE campus_store FROM PUBLIC;
+REVOKE
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+REVOKE
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
+REVOKE
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC;
+REVOKE
+REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM PUBLIC;
+REVOKE
+-- Clean up roles if re-run so script is idempotent
+DO $$
+DECLARE
+    r TEXT;
+BEGIN
+    FOREACH r IN ARRAY ARRAY['admin_user', 'cashier_user', 'analyst_user', 'store_admin', 'cashier', 'analyst'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+            EXECUTE format('REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM %I', r);
+            EXECUTE format('REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM %I', r);
+            EXECUTE format('REVOKE ALL PRIVILEGES ON ALL ROUTINES IN SCHEMA public FROM %I', r);
+            EXECUTE format('REVOKE ALL PRIVILEGES ON SCHEMA public FROM %I', r);
+            EXECUTE format('REVOKE ALL PRIVILEGES ON DATABASE campus_store FROM %I', r);
+            EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM %I', r);
+            EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM %I', r);
+            EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON ROUTINES FROM %I', r);
+            EXECUTE format('DROP ROLE %I', r);
+        END IF;
+    END LOOP;
+END;
+$$;
+DO
+-- 4. Create three non-login group roles with strict least privilege
+-- (a) store_admin: Full access to database, schema, tables, views, sequences, routines
+CREATE ROLE store_admin NOLOGIN;
+CREATE ROLE
+GRANT ALL PRIVILEGES ON DATABASE campus_store TO store_admin;
+GRANT
+GRANT ALL PRIVILEGES ON SCHEMA public TO store_admin;
+GRANT
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO store_admin;
+GRANT
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO store_admin;
+GRANT
+GRANT ALL PRIVILEGES ON ALL ROUTINES IN SCHEMA public TO store_admin;
+GRANT
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO store_admin;
+ALTER DEFAULT PRIVILEGES
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO store_admin;
+ALTER DEFAULT PRIVILEGES
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON ROUTINES TO store_admin;
+ALTER DEFAULT PRIVILEGES
+-- (b) cashier: Point-of-sale access only (read products/orders/order_items, insert orders/order_items)
+CREATE ROLE cashier NOLOGIN;
+CREATE ROLE
+GRANT CONNECT ON DATABASE campus_store TO cashier;
+GRANT
+GRANT USAGE ON SCHEMA public TO cashier;
+GRANT
+GRANT SELECT ON products, orders, order_items TO cashier;
+GRANT
+GRANT INSERT ON orders, order_items TO cashier;
+GRANT
+GRANT USAGE, SELECT ON SEQUENCE orders_order_id_seq, order_items_order_item_id_seq TO cashier;
+GRANT
+-- (c) analyst: Read-only reporting access strictly on v_order_summary & mv_monthly_sales
+CREATE ROLE analyst NOLOGIN;
+CREATE ROLE
+GRANT CONNECT ON DATABASE campus_store TO analyst;
+GRANT
+GRANT USAGE ON SCHEMA public TO analyst;
+GRANT
+GRANT SELECT ON v_order_summary, mv_monthly_sales TO analyst;
+GRANT
+-- 5. Create login users with strong SCRAM-SHA-256 passwords and assign group roles
+CREATE ROLE admin_user   WITH LOGIN PASSWORD 'Adm1n_Campus#2026_Pg';
+CREATE ROLE
+CREATE ROLE cashier_user WITH LOGIN PASSWORD 'Cash1er_Campus#2026_Pg';
+CREATE ROLE
+CREATE ROLE analyst_user WITH LOGIN PASSWORD 'Analy5t_Campus#2026_Pg';
+CREATE ROLE
+GRANT store_admin TO admin_user;
+GRANT ROLE
+GRANT cashier     TO cashier_user;
+GRANT ROLE
+GRANT analyst     TO analyst_user;
+GRANT ROLE
+-- 6. Verify SCRAM-SHA-256 password hashes in pg_authid and role memberships
+SELECT
+    rolname,
+    rolcanlogin,
+    SPLIT_PART(rolpassword, '$', 1) AS hash_algorithm,
+    LEFT(rolpassword, 38) || '...'  AS scram_verifier_preview
+FROM pg_authid
+WHERE rolname IN ('store_admin', 'cashier', 'analyst', 'admin_user', 'cashier_user', 'analyst_user')
+ORDER BY rolcanlogin, rolname;
+   rolname    | rolcanlogin | hash_algorithm |          scram_verifier_preview           
+--------------+-------------+----------------+-------------------------------------------
+ analyst      | f           |                | 
+ cashier      | f           |                | 
+ store_admin  | f           |                | 
+ admin_user   | t           | SCRAM-SHA-256  | SCRAM-SHA-256$4096:siiGTcW4Ttzwr6ri4lo...
+ analyst_user | t           | SCRAM-SHA-256  | SCRAM-SHA-256$4096:A2e0zS8lhif1CPbZhki...
+ cashier_user | t           | SCRAM-SHA-256  | SCRAM-SHA-256$4096:vPb26XGQYG/DNzvh0H0...
+(6 rows)
+
+SELECT
+    g.rolname AS group_role,
+    m.rolname AS member_login_user
+FROM pg_auth_members am
+INNER JOIN pg_roles g ON am.roleid = g.oid
+INNER JOIN pg_roles m ON am.member = m.oid
+WHERE g.rolname IN ('store_admin', 'cashier', 'analyst')
+ORDER BY g.rolname;
+ group_role  | member_login_user 
+-------------+-------------------
+ analyst     | analyst_user
+ cashier     | cashier_user
+ store_admin | admin_user
+(3 rows)
+
+
+============================================================================
+--- [10.3] TCP (-h 127.0.0.1) Access Control Verification by Login User ---
+============================================================================
+
+>>> TEST A: cashier_user (Allowed: SELECT products, INSERT orders/order_items; Blocked: DELETE/UPDATE products, SELECT customers) <<<
+SELECT current_user, session_user;
+ current_user | session_user 
+--------------+--------------
+ cashier_user | cashier_user
+(1 row)
+
+-- [ALLOWED] 1. Read catalog products (check stock of Product 3 before sale)
+SELECT product_id, sku, name, price, stock AS stock_before_sale
+FROM products
+WHERE product_id = 3;
+ product_id |      sku      |                 name                  | price | stock_before_sale 
+------------+---------------+---------------------------------------+-------+-------------------
+          3 | BOOK-DMATH-02 | Discrete Mathematics Problem Workbook | 29.50 |                60
+(1 row)
+
+-- [ALLOWED] 2. Insert a new order and line item (SECURITY DEFINER trigger lowers stock)
+BEGIN;
+BEGIN
+INSERT INTO orders (customer_id, status)
+VALUES (1, 'paid')
+RETURNING order_id, customer_id, order_date, status;
+ order_id | customer_id |         order_date         | status 
+----------+-------------+----------------------------+--------
+    20026 |           1 | 2026-12-25 20:25:42.586219 | paid
+(1 row)
+
+INSERT 0 1
+INSERT INTO order_items (order_id, product_id, quantity, unit_price)
+VALUES (currval(pg_get_serial_sequence('orders', 'order_id')), 3, 2, 29.50)
+RETURNING order_item_id, order_id, product_id, quantity, unit_price;
+ order_item_id | order_id | product_id | quantity | unit_price 
+---------------+----------+------------+----------+------------
+            54 |    20026 |          3 |        2 |      29.50
+(1 row)
+
+INSERT 0 1
+COMMIT;
+COMMIT
+-- Verify Product 3 stock decreased by 2 via SECURITY DEFINER trigger
+SELECT product_id, sku, name, stock AS stock_after_sale
+FROM products
+WHERE product_id = 3;
+ product_id |      sku      |                 name                  | stock_after_sale 
+------------+---------------+---------------------------------------+------------------
+          3 | BOOK-DMATH-02 | Discrete Mathematics Problem Workbook |               58
+(1 row)
+
+-- [BLOCKED] 3. Attempt DELETE FROM products -> must be denied
+DELETE FROM products WHERE product_id = 3;
+ERROR:  permission denied for table products
+-- [BLOCKED] 4. Attempt direct UPDATE on products -> must be denied
+UPDATE products SET price = 1.00 WHERE product_id = 3;
+-- [BLOCKED] 5. Attempt SELECT * FROM customers -> must be denied
+SELECT * FROM customers LIMIT 3;
+ERROR:  permission denied for table products
+ERROR:  permission denied for table customers
+
+>>> TEST B: analyst_user (Allowed: SELECT v_order_summary & mv_monthly_sales; Blocked: SELECT products/customers) <<<
+SELECT current_user, session_user;
+ current_user | session_user 
+--------------+--------------
+ analyst_user | analyst_user
+(1 row)
+
+-- [ALLOWED] 1. Query v_order_summary
+SELECT order_id, customer_name, order_date, status, total_units, order_total
+FROM v_order_summary
+ORDER BY order_date DESC, order_id DESC
+LIMIT 5;
+ order_id |  customer_name  |         order_date         |  status   | total_units | order_total 
+----------+-----------------+----------------------------+-----------+-------------+-------------
+    20026 | Aysel Aliyeva   | 2026-12-25 20:25:42.586219 | paid      |           2 |       59.00
+    20021 | Aysel Aliyeva   | 2026-12-25 20:09:42.577043 | paid      |           5 |      322.00
+    20025 | Sabina Karimova | 2025-12-15 16:00:00        | completed |           2 |       64.00
+    20024 | Rashad Guliyev  | 2025-12-03 14:30:00        | paid      |           3 |       63.00
+    20022 | Murad Mammadov  | 2025-12-01 10:15:00        | completed |           2 |      108.00
+(5 rows)
+
+-- [ALLOWED] 2. Query mv_monthly_sales
+SELECT * FROM mv_monthly_sales ORDER BY sales_month;
+ sales_month | order_count | total_units_sold | monthly_revenue 
+-------------+-------------+------------------+-----------------
+ 2025-09-01  |           7 |               22 |          611.40
+ 2025-10-01  |           9 |               26 |         1015.80
+ 2025-11-01  |           4 |                8 |          291.50
+ 2025-12-01  |           3 |                7 |          235.00
+ 2026-12-01  |           1 |                5 |          322.00
+(5 rows)
+
+-- [BLOCKED] 3. Attempt SELECT * FROM products -> must be denied
+SELECT * FROM products LIMIT 3;
+-- [BLOCKED] 4. Attempt SELECT * FROM customers -> must be denied
+SELECT * FROM customers LIMIT 3;
+ERROR:  permission denied for table products
+ERROR:  permission denied for table customers
+
+>>> TEST C: admin_user (Full administrative privileges across tables, routines, and schema) <<<
+SELECT current_user, session_user;
+ current_user | session_user 
+--------------+--------------
+ admin_user   | admin_user
+(1 row)
+
+-- [ALLOWED] Full read/write/function access across protected tables
+SELECT COUNT(*) AS total_customers FROM customers;
+ total_customers 
+-----------------
+              12
+(1 row)
+
+SELECT log_id, product_id, old_price, new_price, changed_at FROM price_log ORDER BY log_id;
+ log_id | product_id | old_price | new_price |         changed_at         
+--------+------------+-----------+-----------+----------------------------
+      1 |          1 |     89.00 |     94.50 | 2026-12-25 20:09:42.580225
+      2 |          4 |     39.90 |     42.90 | 2026-12-25 20:09:42.580743
+      3 |          5 |     24.50 |     27.50 | 2026-12-25 20:16:15.049201
+      4 |          5 |     27.50 |     29.90 | 2026-12-25 20:16:15.052939
+(4 rows)
+
+SELECT get_customer_total(1) AS customer_1_total_via_admin;
+ customer_1_total_via_admin 
+----------------------------
+                     634.00
+(1 row)
+
+-- Restore Product 3 stock (+2) using administrative UPDATE privilege
+UPDATE products
+SET stock = stock + 2
+WHERE product_id = 3
+RETURNING product_id, sku, name, stock AS admin_restored_stock;
+ product_id |      sku      |                 name                  | admin_restored_stock 
+------------+---------------+---------------------------------------+----------------------
+          3 | BOOK-DMATH-02 | Discrete Mathematics Problem Workbook |                   60
+(1 row)
+
+UPDATE 1
