@@ -246,3 +246,359 @@ SELECT
     (SELECT COUNT(*) FROM products)    AS products_count,
     (SELECT COUNT(*) FROM orders)      AS orders_count,
     (SELECT COUNT(*) FROM order_items) AS order_items_count;
+
+
+-- ============================================================================
+-- PART 4: 10 STORE MANAGER QUERIES
+-- ============================================================================
+
+-- Query 1: Filter products with WHERE + BETWEEN, sorted with ORDER BY
+SELECT product_id, sku, name, price, stock
+FROM products
+WHERE price BETWEEN 20.00 AND 55.00
+  AND stock >= 30
+ORDER BY price DESC, name ASC;
+
+-- Query 2: List orders with customer names (INNER JOIN)
+SELECT
+    o.order_id,
+    c.full_name AS customer_name,
+    c.department,
+    o.order_date,
+    o.status
+FROM orders o
+INNER JOIN customers c ON o.customer_id = c.customer_id
+ORDER BY o.order_date DESC, o.order_id DESC;
+
+-- Query 3: Find customers who have never ordered anything (LEFT JOIN)
+SELECT
+    c.customer_id,
+    c.full_name,
+    c.email,
+    c.department
+FROM customers c
+LEFT JOIN orders o ON c.customer_id = o.customer_id
+WHERE o.order_id IS NULL
+ORDER BY c.customer_id;
+
+-- Query 4: Find products more expensive than the average price (Subquery)
+SELECT
+    p.product_id,
+    p.sku,
+    p.name,
+    p.price,
+    ROUND((SELECT AVG(price) FROM products), 2) AS avg_catalog_price
+FROM products p
+WHERE p.price > (SELECT AVG(price) FROM products)
+ORDER BY p.price DESC;
+
+-- Query 5: Show total spending per customer (CTE with WITH)
+WITH customer_spending AS (
+    SELECT
+        o.customer_id,
+        COUNT(DISTINCT o.order_id)     AS order_count,
+        SUM(oi.quantity * oi.unit_price) AS total_spent
+    FROM orders o
+    INNER JOIN order_items oi ON o.order_id = oi.order_id
+    WHERE o.status <> 'cancelled'
+    GROUP BY o.customer_id
+)
+SELECT
+    c.customer_id,
+    c.full_name,
+    c.department,
+    COALESCE(cs.order_count, 0)    AS order_count,
+    COALESCE(cs.total_spent, 0.00) AS total_spent
+FROM customers c
+LEFT JOIN customer_spending cs ON c.customer_id = cs.customer_id
+ORDER BY total_spent DESC, c.customer_id ASC;
+
+-- Query 6: Combine low-stock products (< 25) and premium products (>= 65.00) with UNION
+SELECT product_id, sku, name, price, stock
+FROM products
+WHERE stock < 25
+UNION
+SELECT product_id, sku, name, price, stock
+FROM products
+WHERE price >= 65.00
+ORDER BY price DESC, product_id ASC;
+
+-- Query 7: Categories whose total sales exceed $300.00 (GROUP BY + HAVING)
+SELECT
+    cat.category_id,
+    cat.name                         AS category_name,
+    SUM(oi.quantity)                 AS total_units_sold,
+    SUM(oi.quantity * oi.unit_price) AS total_category_sales
+FROM categories cat
+INNER JOIN products p     ON cat.category_id = p.category_id
+INNER JOIN order_items oi ON p.product_id = oi.product_id
+GROUP BY cat.category_id, cat.name
+HAVING SUM(oi.quantity * oi.unit_price) > 300.00
+ORDER BY total_category_sales DESC;
+
+-- Query 8: Store-wide order summary using COUNT, SUM, AVG, MIN, and MAX
+WITH order_totals AS (
+    SELECT
+        o.order_id,
+        SUM(oi.quantity * oi.unit_price) AS order_total
+    FROM orders o
+    INNER JOIN order_items oi ON o.order_id = oi.order_id
+    GROUP BY o.order_id
+)
+SELECT
+    COUNT(order_id)             AS total_orders,
+    SUM(order_total)            AS total_revenue,
+    ROUND(AVG(order_total), 2)  AS avg_order_value,
+    MIN(order_total)            AS min_order_value,
+    MAX(order_total)            AS max_order_value
+FROM order_totals;
+
+-- Query 9: Rank products by sales inside each category (DENSE_RANK + PARTITION BY)
+WITH product_sales AS (
+    SELECT
+        cat.name                                     AS category_name,
+        p.name                                       AS product_name,
+        COALESCE(SUM(oi.quantity), 0)                AS units_sold,
+        COALESCE(SUM(oi.quantity * oi.unit_price), 0.00) AS product_revenue
+    FROM products p
+    INNER JOIN categories cat ON p.category_id = cat.category_id
+    LEFT JOIN order_items oi  ON p.product_id = oi.product_id
+    GROUP BY cat.name, p.product_id, p.name
+)
+SELECT
+    category_name,
+    product_name,
+    units_sold,
+    product_revenue,
+    DENSE_RANK() OVER (
+        PARTITION BY category_name
+        ORDER BY product_revenue DESC
+    ) AS category_sales_rank
+FROM product_sales
+ORDER BY category_name ASC, category_sales_rank ASC, product_name ASC;
+
+-- Query 10: Each ordering customer's most recent order (ROW_NUMBER)
+WITH latest_customer_orders AS (
+    SELECT
+        c.customer_id,
+        c.full_name,
+        o.order_id,
+        o.order_date,
+        o.status,
+        ROW_NUMBER() OVER (
+            PARTITION BY c.customer_id
+            ORDER BY o.order_date DESC, o.order_id DESC
+        ) AS row_num
+    FROM customers c
+    INNER JOIN orders o ON c.customer_id = o.customer_id
+)
+SELECT
+    customer_id,
+    full_name,
+    order_id   AS most_recent_order_id,
+    order_date AS most_recent_order_date,
+    status
+FROM latest_customer_orders
+WHERE row_num = 1
+ORDER BY most_recent_order_date DESC, customer_id ASC;
+
+
+-- ============================================================================
+-- PART 5: INDEXING & EXPLAIN ANALYZE PERFORMANCE BENCHMARK
+-- ============================================================================
+
+-- Insert 20,000 synthetic historical orders (2023-2024) across active customers 1..10
+-- (Customers 11 and 12 remain at zero orders)
+INSERT INTO orders (customer_id, order_date, status)
+SELECT
+    ((g - 1) % 10) + 1 AS customer_id,
+    TIMESTAMP '2023-01-01 08:00:00' + (g * INTERVAL '52 minutes') AS order_date,
+    CASE WHEN g % 20 = 0 THEN 'paid' ELSE 'completed' END AS status
+FROM generate_series(1, 20000) AS g;
+
+-- Update planner statistics before running baseline EXPLAIN ANALYZE
+ANALYZE orders;
+
+-- Baseline EXPLAIN ANALYZE BEFORE index (selective 1-day date window -> Seq Scan)
+EXPLAIN ANALYZE
+SELECT order_id, customer_id, order_date, status
+FROM orders
+WHERE order_date BETWEEN TIMESTAMP '2024-05-15 00:00:00'
+                     AND TIMESTAMP '2024-05-15 23:59:59';
+
+-- Create B-Tree index on orders(order_date) and refresh planner statistics
+CREATE INDEX idx_orders_order_date ON orders (order_date);
+ANALYZE orders;
+
+-- Optimized EXPLAIN ANALYZE AFTER index (exact same query -> Index Scan)
+EXPLAIN ANALYZE
+SELECT order_id, customer_id, order_date, status
+FROM orders
+WHERE order_date BETWEEN TIMESTAMP '2024-05-15 00:00:00'
+                     AND TIMESTAMP '2024-05-15 23:59:59';
+
+
+-- ============================================================================
+-- PART 6: FUNCTIONS, STORED PROCEDURES & TRIGGERS
+-- ============================================================================
+
+-- 1. Function: get_customer_total(p_customer_id INT)
+CREATE OR REPLACE FUNCTION get_customer_total(p_customer_id INT)
+RETURNS NUMERIC(12,2)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_total NUMERIC(12,2);
+BEGIN
+    SELECT COALESCE(SUM(oi.quantity * oi.unit_price), 0.00)
+    INTO v_total
+    FROM orders o
+    INNER JOIN order_items oi ON o.order_id = oi.order_id
+    WHERE o.customer_id = p_customer_id
+      AND o.status <> 'cancelled';
+
+    RETURN v_total;
+END;
+$$;
+
+-- Test get_customer_total() on active customers and a zero-order customer
+SELECT
+    customer_id,
+    full_name,
+    get_customer_total(customer_id) AS total_spent
+FROM customers
+WHERE customer_id IN (1, 3, 10, 11)
+ORDER BY customer_id;
+
+-- 2. Trigger: Automatically decrement products.stock AFTER INSERT on order_items
+CREATE OR REPLACE FUNCTION fn_decrement_product_stock()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    UPDATE products
+    SET stock = stock - NEW.quantity
+    WHERE product_id = NEW.product_id;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Product ID % does not exist', NEW.product_id;
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_after_order_item_insert
+AFTER INSERT ON order_items
+FOR EACH ROW
+EXECUTE FUNCTION fn_decrement_product_stock();
+
+-- 3. Stored Procedure: place_order(...)
+-- Creates an order and inserts line items; relies strictly on
+-- trg_after_order_item_insert to decrement stock (never decrements twice).
+CREATE OR REPLACE PROCEDURE place_order(
+    p_customer_id INT,
+    p_product_ids INT[],
+    p_quantities  INT[]
+)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_order_id   INT;
+    v_item_count INT;
+    v_unit_price NUMERIC(10,2);
+    i            INT;
+BEGIN
+    v_item_count := COALESCE(array_length(p_product_ids, 1), 0);
+
+    IF v_item_count = 0 OR v_item_count <> COALESCE(array_length(p_quantities, 1), 0) THEN
+        RAISE EXCEPTION 'p_product_ids and p_quantities must be non-empty arrays of equal length';
+    END IF;
+
+    INSERT INTO orders (customer_id, order_date, status)
+    VALUES (p_customer_id, CURRENT_TIMESTAMP, 'paid')
+    RETURNING order_id INTO v_order_id;
+
+    FOR i IN 1..v_item_count LOOP
+        SELECT price
+        INTO v_unit_price
+        FROM products
+        WHERE product_id = p_product_ids[i];
+
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'Product ID % not found', p_product_ids[i];
+        END IF;
+
+        INSERT INTO order_items (order_id, product_id, quantity, unit_price)
+        VALUES (v_order_id, p_product_ids[i], p_quantities[i], v_unit_price);
+    END LOOP;
+
+    RAISE NOTICE 'Order % created for customer % (% line items)', v_order_id, p_customer_id, v_item_count;
+END;
+$$;
+
+-- Show stock of products 1 and 6 BEFORE calling place_order
+SELECT product_id, sku, name, price, stock AS stock_before_order
+FROM products
+WHERE product_id IN (1, 6)
+ORDER BY product_id;
+
+-- Place a new multi-item order for Customer 1: 2x Product 1, 3x Product 6
+CALL place_order(1, ARRAY[1, 6], ARRAY[2, 3]);
+
+-- Show stock of products 1 and 6 AFTER calling place_order (decremented by 2 and 3)
+SELECT product_id, sku, name, price, stock AS stock_after_order
+FROM products
+WHERE product_id IN (1, 6)
+ORDER BY product_id;
+
+-- Verify the newly inserted order, its line items, and updated customer total
+SELECT o.order_id, o.customer_id, o.status, oi.product_id, oi.quantity, oi.unit_price
+FROM orders o
+INNER JOIN order_items oi ON o.order_id = oi.order_id
+WHERE o.order_id = (SELECT MAX(order_id) FROM orders)
+ORDER BY oi.order_item_id;
+
+SELECT get_customer_total(1) AS customer_1_new_total;
+
+-- 4. Audit Trigger: Log price changes on products into price_log
+CREATE OR REPLACE FUNCTION fn_audit_product_price()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF OLD.price IS DISTINCT FROM NEW.price THEN
+        INSERT INTO price_log (product_id, old_price, new_price, changed_at)
+        VALUES (NEW.product_id, OLD.price, NEW.price, CURRENT_TIMESTAMP);
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_after_product_price_update
+AFTER UPDATE OF price ON products
+FOR EACH ROW
+EXECUTE FUNCTION fn_audit_product_price();
+
+-- Test audit trigger by updating prices on two products and querying price_log
+UPDATE products
+SET price = 94.50
+WHERE sku = 'BOOK-DBMS-07'
+RETURNING product_id, sku, name, price AS updated_price;
+
+UPDATE products
+SET price = 42.90
+WHERE sku = 'TECH-USBC-01'
+RETURNING product_id, sku, name, price AS updated_price;
+
+SELECT
+    pl.log_id,
+    pl.product_id,
+    p.sku,
+    p.name AS product_name,
+    pl.old_price,
+    pl.new_price,
+    pl.changed_at
+FROM price_log pl
+INNER JOIN products p ON pl.product_id = p.product_id
+ORDER BY pl.log_id;

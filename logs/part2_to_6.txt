@@ -1,0 +1,782 @@
+-- ============================================================================
+-- CE-403 Database Administration Final Project
+-- File: campus_store.sql (Parts 2 through 6)
+-- Target DBMS: PostgreSQL 16 on pg-primary (Ubuntu 24.04 LTS)
+-- Execution: sudo -u postgres psql -v ON_ERROR_STOP=1 -a -f campus_store.sql
+-- ============================================================================
+-- ============================================================================
+-- PART 2: DATABASE CREATION & RELATIONAL SCHEMA DESIGN (3NF)
+-- ============================================================================
+-- Normalized 3NF schema for the University Campus Store:
+--   * customers   (1) ----< (N) orders
+--   * categories  (1) ----< (N) products
+--   * orders      (1) ----< (N) order_items >---- (1) products
+--     (order_items is the associative entity resolving orders <-> products M:N)
+--   * products    (1) ----< (N) price_log (price change audit history for Part 6)
+DROP DATABASE IF EXISTS campus_store;
+DROP DATABASE
+CREATE DATABASE campus_store;
+psql:/tmp/campus_store.sql:18: NOTICE:  database "campus_store" does not exist, skipping
+CREATE DATABASE
+\connect campus_store
+You are now connected to database "campus_store" as user "postgres".
+SET client_min_messages TO NOTICE;
+SET
+-- ============================================================================
+-- PART 3: TABLE DEFINITIONS (DDL), SEED DATA, UPDATE & DELETE OPERATIONS
+-- ============================================================================
+-- 1. Customers table
+CREATE TABLE customers (
+    customer_id SERIAL PRIMARY KEY,
+    full_name   VARCHAR(100) NOT NULL,
+    email       VARCHAR(150) NOT NULL UNIQUE,
+    department  VARCHAR(80)  NOT NULL,
+    created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE
+-- 2. Categories table
+CREATE TABLE categories (
+    category_id SERIAL PRIMARY KEY,
+    name        VARCHAR(80) NOT NULL UNIQUE,
+    description TEXT        NOT NULL
+);
+CREATE TABLE
+-- 3. Products table
+CREATE TABLE products (
+    product_id  SERIAL PRIMARY KEY,
+    category_id INT           NOT NULL REFERENCES categories(category_id) ON DELETE RESTRICT,
+    name        VARCHAR(120)  NOT NULL UNIQUE,
+    sku         VARCHAR(30)   NOT NULL UNIQUE,
+    price       NUMERIC(10,2) NOT NULL CHECK (price > 0),
+    stock       INT           NOT NULL DEFAULT 0 CHECK (stock >= 0)
+);
+CREATE TABLE
+-- 4. Orders table
+CREATE TABLE orders (
+    order_id    SERIAL PRIMARY KEY,
+    customer_id INT         NOT NULL REFERENCES customers(customer_id) ON DELETE RESTRICT,
+    order_date  TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    status      VARCHAR(20) NOT NULL DEFAULT 'completed'
+                CHECK (status IN ('pending', 'paid', 'completed', 'cancelled'))
+);
+CREATE TABLE
+-- 5. Order Items junction table (resolves M:N between orders and products)
+CREATE TABLE order_items (
+    order_item_id SERIAL PRIMARY KEY,
+    order_id      INT           NOT NULL REFERENCES orders(order_id) ON DELETE CASCADE,
+    product_id    INT           NOT NULL REFERENCES products(product_id) ON DELETE RESTRICT,
+    quantity      INT           NOT NULL CHECK (quantity > 0),
+    unit_price    NUMERIC(10,2) NOT NULL CHECK (unit_price > 0),
+    CONSTRAINT uq_order_product UNIQUE (order_id, product_id)
+);
+CREATE TABLE
+-- 6. Price Audit Log table (populated automatically by Part 6 trigger)
+CREATE TABLE price_log (
+    log_id      SERIAL PRIMARY KEY,
+    product_id  INT           NOT NULL REFERENCES products(product_id) ON DELETE CASCADE,
+    old_price   NUMERIC(10,2) NOT NULL CHECK (old_price > 0),
+    new_price   NUMERIC(10,2) NOT NULL CHECK (new_price > 0),
+    changed_at  TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE
+-- ----------------------------------------------------------------------------
+-- Seed Data: 12 Customers (Customers 11 and 12 intentionally have ZERO orders)
+-- ----------------------------------------------------------------------------
+INSERT INTO customers (full_name, email, department, created_at) VALUES
+    ('Aysel Aliyeva',     'aysel.aliyeva@campus.edu.az',     'Computer Engineering',   '2025-09-01 09:15:00'),
+    ('Murad Mammadov',    'murad.mammadov@campus.edu.az',    'Information Security',   '2025-09-02 10:30:00'),
+    ('Leyla Hasanova',    'leyla.hasanova@campus.edu.az',    'Data Science',           '2025-09-03 11:05:00'),
+    ('Rashad Guliyev',    'rashad.guliyev@campus.edu.az',    'Electrical Engineering', '2025-09-04 13:20:00'),
+    ('Sabina Karimova',   'sabina.karimova@campus.edu.az',   'Applied Mathematics',    '2025-09-05 14:45:00'),
+    ('Elvin Huseynov',    'elvin.huseynov@campus.edu.az',    'Computer Science',       '2025-09-06 15:10:00'),
+    ('Narmin Rzayeva',    'narmin.rzayeva@campus.edu.az',    'Business Administration','2025-09-07 16:00:00'),
+    ('Kamran Babayev',    'kamran.babayev@campus.edu.az',    'Mechanical Engineering', '2025-09-08 09:50:00'),
+    ('Gunel Safarova',    'gunel.safarova@campus.edu.az',    'Economics',              '2025-09-09 12:25:00'),
+    ('Farid Ismayilov',   'farid.ismayilov@campus.edu.az',   'Computer Engineering',   '2025-09-10 17:40:00'),
+    ('Nigar Mammadova',   'nigar.mammadova@campus.edu.az',   'Architecture',           '2025-09-12 10:00:00'),
+    ('Tural Hasanli',     'tural.hasanli@campus.edu.az',     'Physics',                '2025-09-14 11:30:00');
+INSERT 0 12
+-- ----------------------------------------------------------------------------
+-- Seed Data: 5 Categories
+-- ----------------------------------------------------------------------------
+INSERT INTO categories (name, description) VALUES
+    ('Textbooks & Coursepacks',   'Core engineering, mathematics, and computer science textbooks'),
+    ('Electronics & Accessories', 'Laptop chargers, USB-C hubs, mice, and study hardware'),
+    ('Stationery & Lab Supplies', 'Engineering notebooks, calculators, and electronics lab kits'),
+    ('Campus Apparel',            'Official university hoodies, department shirts, and outerwear'),
+    ('Drinkware & Everyday Gear', 'Insulated tumblers, backpacks, and ceramic university mugs');
+INSERT 0 5
+-- ----------------------------------------------------------------------------
+-- Seed Data: 15 Products (3 per category)
+-- ----------------------------------------------------------------------------
+INSERT INTO products (category_id, name, sku, price, stock) VALUES
+    (1, 'Database System Concepts (7th Ed.)',     'BOOK-DBMS-07',  89.00,  35),
+    (1, 'Operating Systems: Three Easy Pieces',   'BOOK-OSTEP-01', 54.00,  40),
+    (1, 'Discrete Mathematics Problem Workbook',  'BOOK-DMATH-02', 29.50,  60),
+    (2, 'USB-C 7-in-1 Multiport Hub',             'TECH-USBC-01',  39.90,  22),
+    (2, 'Wireless Ergonomic Campus Mouse',        'TECH-MOUSE-02', 24.50,  50),
+    (2, '65W GaN Fast Laptop Charger',            'TECH-GAN65-03', 48.00,  30),
+    (3, 'Engineering Grid Notebook (A4)',         'STAT-GRID-01',   8.50, 150),
+    (3, 'Scientific Calculator FX-991CW',         'STAT-CALC-02',  32.00,  45),
+    (3, 'Digital Breadboard & Jumper Kit',        'STAT-LABK-03',  19.00,  20),
+    (4, 'University Embroidered Hoodie',          'APPR-HOOD-01',  58.00,  42),
+    (4, 'CE Department Crewneck Tee',             'APPR-CTEE-02',  22.00,  85),
+    (4, 'All-Weather Campus Windbreaker',         'APPR-WIND-03',  74.00,  18),
+    (5, 'Insulated Steel Campus Tumbler (500ml)', 'GEAR-TUMB-01',  21.00,  70),
+    (5, 'Padded 16-inch Laptop Backpack',         'GEAR-PACK-02',  68.00,  24),
+    (5, 'Ceramic University Crest Mug',           'GEAR-CMUG-03',  12.50,  95);
+INSERT 0 15
+-- ----------------------------------------------------------------------------
+-- Seed Data: 20 Orders (across customers 1..10; customers 11 & 12 have 0)
+-- ----------------------------------------------------------------------------
+INSERT INTO orders (customer_id, order_date, status) VALUES
+    (1,  '2025-09-15 10:12:00', 'completed'),
+    (2,  '2025-09-16 14:20:00', 'completed'),
+    (3,  '2025-09-18 09:45:00', 'completed'),
+    (4,  '2025-09-20 16:05:00', 'completed'),
+    (5,  '2025-09-22 11:30:00', 'completed'),
+    (6,  '2025-09-25 13:15:00', 'completed'),
+    (7,  '2025-09-28 15:50:00', 'completed'),
+    (8,  '2025-10-01 10:00:00', 'completed'),
+    (9,  '2025-10-03 12:40:00', 'completed'),
+    (10, '2025-10-06 17:10:00', 'completed'),
+    (1,  '2025-10-10 09:30:00', 'completed'),
+    (2,  '2025-10-14 14:00:00', 'completed'),
+    (3,  '2025-10-18 11:20:00', 'paid'),
+    (4,  '2025-10-21 16:45:00', 'completed'),
+    (5,  '2025-10-25 10:55:00', 'completed'),
+    (6,  '2025-10-29 13:35:00', 'paid'),
+    (7,  '2025-11-02 15:15:00', 'completed'),
+    (8,  '2025-11-06 11:05:00', 'completed'),
+    (9,  '2025-11-10 14:50:00', 'paid'),
+    (10, '2025-11-14 16:30:00', 'pending');
+INSERT 0 20
+-- ----------------------------------------------------------------------------
+-- Seed Data: 46 Order Items (45 core items + 1 erroneous item removed below)
+-- ----------------------------------------------------------------------------
+INSERT INTO order_items (order_id, product_id, quantity, unit_price) VALUES
+    -- Order 1 (3 items)
+    (1,  1,  1, 89.00),
+    (1,  7,  2,  8.50),
+    (1,  13, 1, 21.00),
+    -- Order 2 (2 items)
+    (2,  2,  1, 54.00),
+    (2,  5,  1, 24.50),
+    -- Order 3 (3 items)
+    (3,  4,  1, 39.90),
+    (3,  7,  3,  8.50),
+    (3,  11, 2, 22.00),
+    -- Order 4 (2 items)
+    (4,  10, 1, 58.00),
+    (4,  15, 2, 12.50),
+    -- Order 5 (2 items)
+    (5,  8,  1, 32.00),
+    (5,  9,  1, 19.00),
+    -- Order 6 (2 items)
+    (6,  14, 1, 68.00),
+    (6,  6,  1, 48.00),
+    -- Order 7 (2 items)
+    (7,  3,  1, 29.50),
+    (7,  7,  2,  8.50),
+    -- Order 8 (2 items)
+    (8,  12, 1, 74.00),
+    (8,  11, 1, 22.00),
+    -- Order 9 (3 items)
+    (9,  1,  1, 89.00),
+    (9,  4,  1, 39.90),
+    (9,  15, 1, 12.50),
+    -- Order 10 (3 items)
+    (10, 2,  1, 54.00),
+    (10, 8,  1, 32.00),
+    (10, 13, 2, 21.00),
+    -- Order 11 (2 items)
+    (11, 10, 1, 58.00),
+    (11, 14, 1, 68.00),
+    -- Order 12 (2 items)
+    (12, 6,  1, 48.00),
+    (12, 9,  2, 19.00),
+    -- Order 13 (2 items)
+    (13, 1,  1, 89.00),
+    (13, 3,  2, 29.50),
+    -- Order 14 (3 items)
+    (14, 4,  1, 39.90),
+    (14, 5,  2, 24.50),
+    (14, 7,  1,  8.50),
+    -- Order 15 (2 items)
+    (15, 12, 1, 74.00),
+    (15, 13, 1, 21.00),
+    -- Order 16 (2 items)
+    (16, 2,  1, 54.00),
+    (16, 11, 2, 22.00),
+    -- Order 17 (2 items)
+    (17, 6,  1, 48.00),
+    (17, 8,  1, 32.00),
+    -- Order 18 (2 items)
+    (18, 10, 1, 58.00),
+    (18, 15, 1, 12.50),
+    -- Order 19 (2 items)
+    (19, 3,  1, 29.50),
+    (19, 9,  1, 19.00),
+    -- Order 20 (2 core items + 1 mistakenly added item to demonstrate DELETE)
+    (20, 14, 1, 68.00),
+    (20, 5,  1, 24.50),
+    (20, 15, 1, 12.50);
+INSERT 0 46
+-- ----------------------------------------------------------------------------
+-- Demonstrate UPDATE: Restock USB-C 7-in-1 Multiport Hub (+15 units)
+-- ----------------------------------------------------------------------------
+UPDATE products
+SET stock = stock + 15
+WHERE sku = 'TECH-USBC-01'
+RETURNING product_id, sku, name, price, stock AS updated_stock;
+ product_id |     sku      |            name            | price | updated_stock 
+------------+--------------+----------------------------+-------+---------------
+          4 | TECH-USBC-01 | USB-C 7-in-1 Multiport Hub | 39.90 |            37
+(1 row)
+
+UPDATE 1
+-- ----------------------------------------------------------------------------
+-- Demonstrate DELETE: Remove accidental mug line item from pending Order #20
+-- (Leaves 12 customers, 5 categories, 15 products, 20 orders, 45 order_items)
+-- ----------------------------------------------------------------------------
+DELETE FROM order_items
+WHERE order_id = 20 AND product_id = 15
+RETURNING order_item_id, order_id, product_id, quantity, unit_price;
+ order_item_id | order_id | product_id | quantity | unit_price 
+---------------+----------+------------+----------+------------
+            46 |       20 |         15 |        1 |      12.50
+(1 row)
+
+DELETE 1
+-- Verify Part 3 row counts after UPDATE and DELETE
+SELECT
+    (SELECT COUNT(*) FROM customers)   AS customers_count,
+    (SELECT COUNT(*) FROM categories)  AS categories_count,
+    (SELECT COUNT(*) FROM products)    AS products_count,
+    (SELECT COUNT(*) FROM orders)      AS orders_count,
+    (SELECT COUNT(*) FROM order_items) AS order_items_count;
+ customers_count | categories_count | products_count | orders_count | order_items_count 
+-----------------+------------------+----------------+--------------+-------------------
+              12 |                5 |             15 |           20 |                45
+(1 row)
+
+-- ============================================================================
+-- PART 4: 10 STORE MANAGER QUERIES
+-- ============================================================================
+-- Query 1: Filter products with WHERE + BETWEEN, sorted with ORDER BY
+SELECT product_id, sku, name, price, stock
+FROM products
+WHERE price BETWEEN 20.00 AND 55.00
+  AND stock >= 30
+ORDER BY price DESC, name ASC;
+ product_id |      sku      |                  name                  | price | stock 
+------------+---------------+----------------------------------------+-------+-------
+          2 | BOOK-OSTEP-01 | Operating Systems: Three Easy Pieces   | 54.00 |    40
+          6 | TECH-GAN65-03 | 65W GaN Fast Laptop Charger            | 48.00 |    30
+          4 | TECH-USBC-01  | USB-C 7-in-1 Multiport Hub             | 39.90 |    37
+          8 | STAT-CALC-02  | Scientific Calculator FX-991CW         | 32.00 |    45
+          3 | BOOK-DMATH-02 | Discrete Mathematics Problem Workbook  | 29.50 |    60
+          5 | TECH-MOUSE-02 | Wireless Ergonomic Campus Mouse        | 24.50 |    50
+         11 | APPR-CTEE-02  | CE Department Crewneck Tee             | 22.00 |    85
+         13 | GEAR-TUMB-01  | Insulated Steel Campus Tumbler (500ml) | 21.00 |    70
+(8 rows)
+
+-- Query 2: List orders with customer names (INNER JOIN)
+SELECT
+    o.order_id,
+    c.full_name AS customer_name,
+    c.department,
+    o.order_date,
+    o.status
+FROM orders o
+INNER JOIN customers c ON o.customer_id = c.customer_id
+ORDER BY o.order_date DESC, o.order_id DESC;
+ order_id |  customer_name  |       department        |     order_date      |  status   
+----------+-----------------+-------------------------+---------------------+-----------
+       20 | Farid Ismayilov | Computer Engineering    | 2025-11-14 16:30:00 | pending
+       19 | Gunel Safarova  | Economics               | 2025-11-10 14:50:00 | paid
+       18 | Kamran Babayev  | Mechanical Engineering  | 2025-11-06 11:05:00 | completed
+       17 | Narmin Rzayeva  | Business Administration | 2025-11-02 15:15:00 | completed
+       16 | Elvin Huseynov  | Computer Science        | 2025-10-29 13:35:00 | paid
+       15 | Sabina Karimova | Applied Mathematics     | 2025-10-25 10:55:00 | completed
+       14 | Rashad Guliyev  | Electrical Engineering  | 2025-10-21 16:45:00 | completed
+       13 | Leyla Hasanova  | Data Science            | 2025-10-18 11:20:00 | paid
+       12 | Murad Mammadov  | Information Security    | 2025-10-14 14:00:00 | completed
+       11 | Aysel Aliyeva   | Computer Engineering    | 2025-10-10 09:30:00 | completed
+       10 | Farid Ismayilov | Computer Engineering    | 2025-10-06 17:10:00 | completed
+        9 | Gunel Safarova  | Economics               | 2025-10-03 12:40:00 | completed
+        8 | Kamran Babayev  | Mechanical Engineering  | 2025-10-01 10:00:00 | completed
+        7 | Narmin Rzayeva  | Business Administration | 2025-09-28 15:50:00 | completed
+        6 | Elvin Huseynov  | Computer Science        | 2025-09-25 13:15:00 | completed
+        5 | Sabina Karimova | Applied Mathematics     | 2025-09-22 11:30:00 | completed
+        4 | Rashad Guliyev  | Electrical Engineering  | 2025-09-20 16:05:00 | completed
+        3 | Leyla Hasanova  | Data Science            | 2025-09-18 09:45:00 | completed
+        2 | Murad Mammadov  | Information Security    | 2025-09-16 14:20:00 | completed
+        1 | Aysel Aliyeva   | Computer Engineering    | 2025-09-15 10:12:00 | completed
+(20 rows)
+
+-- Query 3: Find customers who have never ordered anything (LEFT JOIN)
+SELECT
+    c.customer_id,
+    c.full_name,
+    c.email,
+    c.department
+FROM customers c
+LEFT JOIN orders o ON c.customer_id = o.customer_id
+WHERE o.order_id IS NULL
+ORDER BY c.customer_id;
+ customer_id |    full_name    |             email             |  department  
+-------------+-----------------+-------------------------------+--------------
+          11 | Nigar Mammadova | nigar.mammadova@campus.edu.az | Architecture
+          12 | Tural Hasanli   | tural.hasanli@campus.edu.az   | Physics
+(2 rows)
+
+-- Query 4: Find products more expensive than the average price (Subquery)
+SELECT
+    p.product_id,
+    p.sku,
+    p.name,
+    p.price,
+    ROUND((SELECT AVG(price) FROM products), 2) AS avg_catalog_price
+FROM products p
+WHERE p.price > (SELECT AVG(price) FROM products)
+ORDER BY p.price DESC;
+ product_id |      sku      |                 name                 | price | avg_catalog_price 
+------------+---------------+--------------------------------------+-------+-------------------
+          1 | BOOK-DBMS-07  | Database System Concepts (7th Ed.)   | 89.00 |             39.99
+         12 | APPR-WIND-03  | All-Weather Campus Windbreaker       | 74.00 |             39.99
+         14 | GEAR-PACK-02  | Padded 16-inch Laptop Backpack       | 68.00 |             39.99
+         10 | APPR-HOOD-01  | University Embroidered Hoodie        | 58.00 |             39.99
+          2 | BOOK-OSTEP-01 | Operating Systems: Three Easy Pieces | 54.00 |             39.99
+          6 | TECH-GAN65-03 | 65W GaN Fast Laptop Charger          | 48.00 |             39.99
+(6 rows)
+
+-- Query 5: Show total spending per customer (CTE with WITH)
+WITH customer_spending AS (
+    SELECT
+        o.customer_id,
+        COUNT(DISTINCT o.order_id)     AS order_count,
+        SUM(oi.quantity * oi.unit_price) AS total_spent
+    FROM orders o
+    INNER JOIN order_items oi ON o.order_id = oi.order_id
+    WHERE o.status <> 'cancelled'
+    GROUP BY o.customer_id
+)
+SELECT
+    c.customer_id,
+    c.full_name,
+    c.department,
+    COALESCE(cs.order_count, 0)    AS order_count,
+    COALESCE(cs.total_spent, 0.00) AS total_spent
+FROM customers c
+LEFT JOIN customer_spending cs ON c.customer_id = cs.customer_id
+ORDER BY total_spent DESC, c.customer_id ASC;
+ customer_id |    full_name    |       department        | order_count | total_spent 
+-------------+-----------------+-------------------------+-------------+-------------
+           3 | Leyla Hasanova  | Data Science            |           2 |      257.40
+           1 | Aysel Aliyeva   | Computer Engineering    |           2 |      253.00
+          10 | Farid Ismayilov | Computer Engineering    |           2 |      220.50
+           6 | Elvin Huseynov  | Computer Science        |           2 |      214.00
+           9 | Gunel Safarova  | Economics               |           2 |      189.90
+           4 | Rashad Guliyev  | Electrical Engineering  |           2 |      180.40
+           8 | Kamran Babayev  | Mechanical Engineering  |           2 |      166.50
+           2 | Murad Mammadov  | Information Security    |           2 |      164.50
+           5 | Sabina Karimova | Applied Mathematics     |           2 |      146.00
+           7 | Narmin Rzayeva  | Business Administration |           2 |      126.50
+          11 | Nigar Mammadova | Architecture            |           0 |        0.00
+          12 | Tural Hasanli   | Physics                 |           0 |        0.00
+(12 rows)
+
+-- Query 6: Combine low-stock products (< 25) and premium products (>= 65.00) with UNION
+SELECT product_id, sku, name, price, stock
+FROM products
+WHERE stock < 25
+UNION
+SELECT product_id, sku, name, price, stock
+FROM products
+WHERE price >= 65.00
+ORDER BY price DESC, product_id ASC;
+ product_id |     sku      |                name                | price | stock 
+------------+--------------+------------------------------------+-------+-------
+          1 | BOOK-DBMS-07 | Database System Concepts (7th Ed.) | 89.00 |    35
+         12 | APPR-WIND-03 | All-Weather Campus Windbreaker     | 74.00 |    18
+         14 | GEAR-PACK-02 | Padded 16-inch Laptop Backpack     | 68.00 |    24
+          9 | STAT-LABK-03 | Digital Breadboard & Jumper Kit    | 19.00 |    20
+(4 rows)
+
+-- Query 7: Categories whose total sales exceed $300.00 (GROUP BY + HAVING)
+SELECT
+    cat.category_id,
+    cat.name                         AS category_name,
+    SUM(oi.quantity)                 AS total_units_sold,
+    SUM(oi.quantity * oi.unit_price) AS total_category_sales
+FROM categories cat
+INNER JOIN products p     ON cat.category_id = p.category_id
+INNER JOIN order_items oi ON p.product_id = oi.product_id
+GROUP BY cat.category_id, cat.name
+HAVING SUM(oi.quantity * oi.unit_price) > 300.00
+ORDER BY total_category_sales DESC;
+ category_id |       category_name       | total_units_sold | total_category_sales 
+-------------+---------------------------+------------------+----------------------
+           1 | Textbooks & Coursepacks   |               10 |               547.00
+           4 | Campus Apparel            |               10 |               432.00
+           2 | Electronics & Accessories |               10 |               361.70
+           5 | Drinkware & Everyday Gear |               11 |               338.00
+(4 rows)
+
+-- Query 8: Store-wide order summary using COUNT, SUM, AVG, MIN, and MAX
+WITH order_totals AS (
+    SELECT
+        o.order_id,
+        SUM(oi.quantity * oi.unit_price) AS order_total
+    FROM orders o
+    INNER JOIN order_items oi ON o.order_id = oi.order_id
+    GROUP BY o.order_id
+)
+SELECT
+    COUNT(order_id)             AS total_orders,
+    SUM(order_total)            AS total_revenue,
+    ROUND(AVG(order_total), 2)  AS avg_order_value,
+    MIN(order_total)            AS min_order_value,
+    MAX(order_total)            AS max_order_value
+FROM order_totals;
+ total_orders | total_revenue | avg_order_value | min_order_value | max_order_value 
+--------------+---------------+-----------------+-----------------+-----------------
+           20 |       1918.70 |           95.94 |           46.50 |          148.00
+(1 row)
+
+-- Query 9: Rank products by sales inside each category (DENSE_RANK + PARTITION BY)
+WITH product_sales AS (
+    SELECT
+        cat.name                                     AS category_name,
+        p.name                                       AS product_name,
+        COALESCE(SUM(oi.quantity), 0)                AS units_sold,
+        COALESCE(SUM(oi.quantity * oi.unit_price), 0.00) AS product_revenue
+    FROM products p
+    INNER JOIN categories cat ON p.category_id = cat.category_id
+    LEFT JOIN order_items oi  ON p.product_id = oi.product_id
+    GROUP BY cat.name, p.product_id, p.name
+)
+SELECT
+    category_name,
+    product_name,
+    units_sold,
+    product_revenue,
+    DENSE_RANK() OVER (
+        PARTITION BY category_name
+        ORDER BY product_revenue DESC
+    ) AS category_sales_rank
+FROM product_sales
+ORDER BY category_name ASC, category_sales_rank ASC, product_name ASC;
+       category_name       |              product_name              | units_sold | product_revenue | category_sales_rank 
+---------------------------+----------------------------------------+------------+-----------------+---------------------
+ Campus Apparel            | University Embroidered Hoodie          |          3 |          174.00 |                   1
+ Campus Apparel            | All-Weather Campus Windbreaker         |          2 |          148.00 |                   2
+ Campus Apparel            | CE Department Crewneck Tee             |          5 |          110.00 |                   3
+ Drinkware & Everyday Gear | Padded 16-inch Laptop Backpack         |          3 |          204.00 |                   1
+ Drinkware & Everyday Gear | Insulated Steel Campus Tumbler (500ml) |          4 |           84.00 |                   2
+ Drinkware & Everyday Gear | Ceramic University Crest Mug           |          4 |           50.00 |                   3
+ Electronics & Accessories | 65W GaN Fast Laptop Charger            |          3 |          144.00 |                   1
+ Electronics & Accessories | USB-C 7-in-1 Multiport Hub             |          3 |          119.70 |                   2
+ Electronics & Accessories | Wireless Ergonomic Campus Mouse        |          4 |           98.00 |                   3
+ Stationery & Lab Supplies | Scientific Calculator FX-991CW         |          3 |           96.00 |                   1
+ Stationery & Lab Supplies | Digital Breadboard & Jumper Kit        |          4 |           76.00 |                   2
+ Stationery & Lab Supplies | Engineering Grid Notebook (A4)         |          8 |           68.00 |                   3
+ Textbooks & Coursepacks   | Database System Concepts (7th Ed.)     |          3 |          267.00 |                   1
+ Textbooks & Coursepacks   | Operating Systems: Three Easy Pieces   |          3 |          162.00 |                   2
+ Textbooks & Coursepacks   | Discrete Mathematics Problem Workbook  |          4 |          118.00 |                   3
+(15 rows)
+
+-- Query 10: Each ordering customer's most recent order (ROW_NUMBER)
+WITH latest_customer_orders AS (
+    SELECT
+        c.customer_id,
+        c.full_name,
+        o.order_id,
+        o.order_date,
+        o.status,
+        ROW_NUMBER() OVER (
+            PARTITION BY c.customer_id
+            ORDER BY o.order_date DESC, o.order_id DESC
+        ) AS row_num
+    FROM customers c
+    INNER JOIN orders o ON c.customer_id = o.customer_id
+)
+SELECT
+    customer_id,
+    full_name,
+    order_id   AS most_recent_order_id,
+    order_date AS most_recent_order_date,
+    status
+FROM latest_customer_orders
+WHERE row_num = 1
+ORDER BY most_recent_order_date DESC, customer_id ASC;
+ customer_id |    full_name    | most_recent_order_id | most_recent_order_date |  status   
+-------------+-----------------+----------------------+------------------------+-----------
+          10 | Farid Ismayilov |                   20 | 2025-11-14 16:30:00    | pending
+           9 | Gunel Safarova  |                   19 | 2025-11-10 14:50:00    | paid
+           8 | Kamran Babayev  |                   18 | 2025-11-06 11:05:00    | completed
+           7 | Narmin Rzayeva  |                   17 | 2025-11-02 15:15:00    | completed
+           6 | Elvin Huseynov  |                   16 | 2025-10-29 13:35:00    | paid
+           5 | Sabina Karimova |                   15 | 2025-10-25 10:55:00    | completed
+           4 | Rashad Guliyev  |                   14 | 2025-10-21 16:45:00    | completed
+           3 | Leyla Hasanova  |                   13 | 2025-10-18 11:20:00    | paid
+           2 | Murad Mammadov  |                   12 | 2025-10-14 14:00:00    | completed
+           1 | Aysel Aliyeva   |                   11 | 2025-10-10 09:30:00    | completed
+(10 rows)
+
+-- ============================================================================
+-- PART 5: INDEXING & EXPLAIN ANALYZE PERFORMANCE BENCHMARK
+-- ============================================================================
+-- Insert 20,000 synthetic historical orders (2023-2024) across active customers 1..10
+-- (Customers 11 and 12 remain at zero orders)
+INSERT INTO orders (customer_id, order_date, status)
+SELECT
+    ((g - 1) % 10) + 1 AS customer_id,
+    TIMESTAMP '2023-01-01 08:00:00' + (g * INTERVAL '52 minutes') AS order_date,
+    CASE WHEN g % 20 = 0 THEN 'paid' ELSE 'completed' END AS status
+FROM generate_series(1, 20000) AS g;
+INSERT 0 20000
+-- Update planner statistics before running baseline EXPLAIN ANALYZE
+ANALYZE orders;
+ANALYZE
+-- Baseline EXPLAIN ANALYZE BEFORE index (selective 1-day date window -> Seq Scan)
+EXPLAIN ANALYZE
+SELECT order_id, customer_id, order_date, status
+FROM orders
+WHERE order_date BETWEEN TIMESTAMP '2024-05-15 00:00:00'
+                     AND TIMESTAMP '2024-05-15 23:59:59';
+                                                                      QUERY PLAN                                                                       
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+ Seq Scan on orders  (cost=0.00..447.30 rows=29 width=25) (actual time=0.483..0.690 rows=28 loops=1)
+   Filter: ((order_date >= '2024-05-15 00:00:00'::timestamp without time zone) AND (order_date <= '2024-05-15 23:59:59'::timestamp without time zone))
+   Rows Removed by Filter: 19992
+ Planning Time: 0.063 ms
+ Execution Time: 0.698 ms
+(5 rows)
+
+-- Create B-Tree index on orders(order_date) and refresh planner statistics
+CREATE INDEX idx_orders_order_date ON orders (order_date);
+CREATE INDEX
+ANALYZE orders;
+ANALYZE
+-- Optimized EXPLAIN ANALYZE AFTER index (exact same query -> Index Scan)
+EXPLAIN ANALYZE
+SELECT order_id, customer_id, order_date, status
+FROM orders
+WHERE order_date BETWEEN TIMESTAMP '2024-05-15 00:00:00'
+                     AND TIMESTAMP '2024-05-15 23:59:59';
+                                                                        QUERY PLAN                                                                         
+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+ Index Scan using idx_orders_order_date on orders  (cost=0.29..10.11 rows=29 width=25) (actual time=0.013..0.015 rows=28 loops=1)
+   Index Cond: ((order_date >= '2024-05-15 00:00:00'::timestamp without time zone) AND (order_date <= '2024-05-15 23:59:59'::timestamp without time zone))
+ Planning Time: 0.179 ms
+ Execution Time: 0.029 ms
+(4 rows)
+
+-- ============================================================================
+-- PART 6: FUNCTIONS, STORED PROCEDURES & TRIGGERS
+-- ============================================================================
+-- 1. Function: get_customer_total(p_customer_id INT)
+CREATE OR REPLACE FUNCTION get_customer_total(p_customer_id INT)
+RETURNS NUMERIC(12,2)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_total NUMERIC(12,2);
+BEGIN
+    SELECT COALESCE(SUM(oi.quantity * oi.unit_price), 0.00)
+    INTO v_total
+    FROM orders o
+    INNER JOIN order_items oi ON o.order_id = oi.order_id
+    WHERE o.customer_id = p_customer_id
+      AND o.status <> 'cancelled';
+
+    RETURN v_total;
+END;
+$$;
+CREATE FUNCTION
+-- Test get_customer_total() on active customers and a zero-order customer
+SELECT
+    customer_id,
+    full_name,
+    get_customer_total(customer_id) AS total_spent
+FROM customers
+WHERE customer_id IN (1, 3, 10, 11)
+ORDER BY customer_id;
+ customer_id |    full_name    | total_spent 
+-------------+-----------------+-------------
+           1 | Aysel Aliyeva   |      253.00
+           3 | Leyla Hasanova  |      257.40
+          10 | Farid Ismayilov |      220.50
+          11 | Nigar Mammadova |        0.00
+(4 rows)
+
+-- 2. Trigger: Automatically decrement products.stock AFTER INSERT on order_items
+CREATE OR REPLACE FUNCTION fn_decrement_product_stock()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    UPDATE products
+    SET stock = stock - NEW.quantity
+    WHERE product_id = NEW.product_id;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Product ID % does not exist', NEW.product_id;
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+CREATE FUNCTION
+CREATE TRIGGER trg_after_order_item_insert
+AFTER INSERT ON order_items
+FOR EACH ROW
+EXECUTE FUNCTION fn_decrement_product_stock();
+CREATE TRIGGER
+-- 3. Stored Procedure: place_order(...)
+-- Creates an order and inserts line items; relies strictly on
+-- trg_after_order_item_insert to decrement stock (never decrements twice).
+CREATE OR REPLACE PROCEDURE place_order(
+    p_customer_id INT,
+    p_product_ids INT[],
+    p_quantities  INT[]
+)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_order_id   INT;
+    v_item_count INT;
+    v_unit_price NUMERIC(10,2);
+    i            INT;
+BEGIN
+    v_item_count := COALESCE(array_length(p_product_ids, 1), 0);
+
+    IF v_item_count = 0 OR v_item_count <> COALESCE(array_length(p_quantities, 1), 0) THEN
+        RAISE EXCEPTION 'p_product_ids and p_quantities must be non-empty arrays of equal length';
+    END IF;
+
+    INSERT INTO orders (customer_id, order_date, status)
+    VALUES (p_customer_id, CURRENT_TIMESTAMP, 'paid')
+    RETURNING order_id INTO v_order_id;
+
+    FOR i IN 1..v_item_count LOOP
+        SELECT price
+        INTO v_unit_price
+        FROM products
+        WHERE product_id = p_product_ids[i];
+
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'Product ID % not found', p_product_ids[i];
+        END IF;
+
+        INSERT INTO order_items (order_id, product_id, quantity, unit_price)
+        VALUES (v_order_id, p_product_ids[i], p_quantities[i], v_unit_price);
+    END LOOP;
+
+    RAISE NOTICE 'Order % created for customer % (% line items)', v_order_id, p_customer_id, v_item_count;
+END;
+$$;
+CREATE PROCEDURE
+-- Show stock of products 1 and 6 BEFORE calling place_order
+SELECT product_id, sku, name, price, stock AS stock_before_order
+FROM products
+WHERE product_id IN (1, 6)
+ORDER BY product_id;
+ product_id |      sku      |                name                | price | stock_before_order 
+------------+---------------+------------------------------------+-------+--------------------
+          1 | BOOK-DBMS-07  | Database System Concepts (7th Ed.) | 89.00 |                 35
+          6 | TECH-GAN65-03 | 65W GaN Fast Laptop Charger        | 48.00 |                 30
+(2 rows)
+
+-- Place a new multi-item order for Customer 1: 2x Product 1, 3x Product 6
+CALL place_order(1, ARRAY[1, 6], ARRAY[2, 3]);
+psql:/tmp/campus_store.sql:547: NOTICE:  Order 20021 created for customer 1 (2 line items)
+CALL
+-- Show stock of products 1 and 6 AFTER calling place_order (decremented by 2 and 3)
+SELECT product_id, sku, name, price, stock AS stock_after_order
+FROM products
+WHERE product_id IN (1, 6)
+ORDER BY product_id;
+ product_id |      sku      |                name                | price | stock_after_order 
+------------+---------------+------------------------------------+-------+-------------------
+          1 | BOOK-DBMS-07  | Database System Concepts (7th Ed.) | 89.00 |                33
+          6 | TECH-GAN65-03 | 65W GaN Fast Laptop Charger        | 48.00 |                27
+(2 rows)
+
+-- Verify the newly inserted order, its line items, and updated customer total
+SELECT o.order_id, o.customer_id, o.status, oi.product_id, oi.quantity, oi.unit_price
+FROM orders o
+INNER JOIN order_items oi ON o.order_id = oi.order_id
+WHERE o.order_id = (SELECT MAX(order_id) FROM orders)
+ORDER BY oi.order_item_id;
+ order_id | customer_id | status | product_id | quantity | unit_price 
+----------+-------------+--------+------------+----------+------------
+    20021 |           1 | paid   |          1 |        2 |      89.00
+    20021 |           1 | paid   |          6 |        3 |      48.00
+(2 rows)
+
+SELECT get_customer_total(1) AS customer_1_new_total;
+ customer_1_new_total 
+----------------------
+               575.00
+(1 row)
+
+-- 4. Audit Trigger: Log price changes on products into price_log
+CREATE OR REPLACE FUNCTION fn_audit_product_price()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF OLD.price IS DISTINCT FROM NEW.price THEN
+        INSERT INTO price_log (product_id, old_price, new_price, changed_at)
+        VALUES (NEW.product_id, OLD.price, NEW.price, CURRENT_TIMESTAMP);
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE FUNCTION
+CREATE TRIGGER trg_after_product_price_update
+AFTER UPDATE OF price ON products
+FOR EACH ROW
+EXECUTE FUNCTION fn_audit_product_price();
+CREATE TRIGGER
+-- Test audit trigger by updating prices on two products and querying price_log
+UPDATE products
+SET price = 94.50
+WHERE sku = 'BOOK-DBMS-07'
+RETURNING product_id, sku, name, price AS updated_price;
+ product_id |     sku      |                name                | updated_price 
+------------+--------------+------------------------------------+---------------
+          1 | BOOK-DBMS-07 | Database System Concepts (7th Ed.) |         94.50
+(1 row)
+
+UPDATE 1
+UPDATE products
+SET price = 42.90
+WHERE sku = 'TECH-USBC-01'
+RETURNING product_id, sku, name, price AS updated_price;
+ product_id |     sku      |            name            | updated_price 
+------------+--------------+----------------------------+---------------
+          4 | TECH-USBC-01 | USB-C 7-in-1 Multiport Hub |         42.90
+(1 row)
+
+UPDATE 1
+SELECT
+    pl.log_id,
+    pl.product_id,
+    p.sku,
+    p.name AS product_name,
+    pl.old_price,
+    pl.new_price,
+    pl.changed_at
+FROM price_log pl
+INNER JOIN products p ON pl.product_id = p.product_id
+ORDER BY pl.log_id;
+ log_id | product_id |     sku      |            product_name            | old_price | new_price |         changed_at         
+--------+------------+--------------+------------------------------------+-----------+-----------+----------------------------
+      1 |          1 | BOOK-DBMS-07 | Database System Concepts (7th Ed.) |     89.00 |     94.50 | 2026-12-25 20:09:42.580225
+      2 |          4 | TECH-USBC-01 | USB-C 7-in-1 Multiport Hub         |     39.90 |     42.90 | 2026-12-25 20:09:42.580743
+(2 rows)
+
