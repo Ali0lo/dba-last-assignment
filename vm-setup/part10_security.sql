@@ -60,9 +60,6 @@ BEGIN
 END;
 $$;
 
--- 4. Create three non-login group roles with strict least privilege
-
--- (a) store_admin: Full access to database, schema, tables, views, sequences, routines
 CREATE ROLE store_admin NOLOGIN;
 GRANT ALL PRIVILEGES ON DATABASE campus_store TO store_admin;
 GRANT ALL PRIVILEGES ON SCHEMA public TO store_admin;
@@ -73,7 +70,6 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO store_admin;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO store_admin;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON ROUTINES TO store_admin;
 
--- (b) cashier: Point-of-sale access only (read products/orders/order_items, insert orders/order_items)
 CREATE ROLE cashier NOLOGIN;
 GRANT CONNECT ON DATABASE campus_store TO cashier;
 GRANT USAGE ON SCHEMA public TO cashier;
@@ -81,13 +77,13 @@ GRANT SELECT ON products, orders, order_items TO cashier;
 GRANT INSERT ON orders, order_items TO cashier;
 GRANT USAGE, SELECT ON SEQUENCE orders_order_id_seq, order_items_order_item_id_seq TO cashier;
 
--- (c) analyst: Read-only reporting access strictly on v_order_summary & mv_monthly_sales
+
 CREATE ROLE analyst NOLOGIN;
 GRANT CONNECT ON DATABASE campus_store TO analyst;
 GRANT USAGE ON SCHEMA public TO analyst;
 GRANT SELECT ON v_order_summary, mv_monthly_sales TO analyst;
 
--- 5. Create login users with strong SCRAM-SHA-256 passwords and assign group roles
+
 CREATE ROLE admin_user   WITH LOGIN PASSWORD 'Adm1n_Campus#2026_Pg';
 CREATE ROLE cashier_user WITH LOGIN PASSWORD 'Cash1er_Campus#2026_Pg';
 CREATE ROLE analyst_user WITH LOGIN PASSWORD 'Analy5t_Campus#2026_Pg';
@@ -96,7 +92,7 @@ GRANT store_admin TO admin_user;
 GRANT cashier     TO cashier_user;
 GRANT analyst     TO analyst_user;
 
--- 6. Verify SCRAM-SHA-256 password hashes in pg_authid and role memberships
+
 SELECT
     rolname,
     rolcanlogin,
